@@ -14,6 +14,7 @@ import { createLoginView } from './login';
 import { canAccess, ruleForPath, rulesForRole } from './roles';
 import { renderKeySetup } from './keySetup';
 import { renderCommunityKey } from './communityKey';
+import { renderDashboard } from './dashboard';
 import { getLoadedRoleKey } from './staffKeys';
 
 const root = document.querySelector<HTMLDivElement>('#app');
@@ -204,9 +205,26 @@ router.register(
     if (getLoadedRoleKey() === null) {
       return keyLockedView();
     }
+    const section = document.createElement('section');
+    section.className = 'flex flex-col gap-3';
+    const active = session;
+    if (active === null) {
+      return loginView();
+    }
+    void renderDashboard(section, active);
+    return section;
+  }),
+);
+router.register(
+  '/complaints/:id',
+  guarded('/complaints', () => {
+    // M064: complaint pages are blocked until a private key is loaded.
+    if (getLoadedRoleKey() === null) {
+      return keyLockedView();
+    }
     return placeholder(
-      'Complaints',
-      'Complaints dashboard arrives in a later milestone.',
+      'Complaint detail',
+      'Decryption and the full complaint view arrive in a later milestone.',
     );
   }),
 );

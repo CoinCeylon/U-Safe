@@ -180,3 +180,15 @@ Record package names, versions and adaptations here.
   complaints must stay readable. The browser keeps its encrypted backup in the
   `usafe-university` IndexedDB database under `communityKeyBackup:<id>` and can
   re-download it.
+- M066 dashboard filtering, sorting and pagination run entirely in the browser:
+  `GET /api/complaints` with the staff token already returns the full list for
+  the viewer's university, so the simplest option satisfying "sorting and
+  filters combine correctly" is one fetch plus client-side combining in
+  `dashboardView.ts` (page size 25, page clamped to the last page).
+- Staff-involved complaints arrive redacted for the university viewer (no
+  `ownerRole`, urgency, deadline or escalation fields). Such rows show the
+  "Handled by the UGC" badge and no detail link; the urgency and overdue-only
+  filters exclude them (those fields are unknown), and they sort last under the
+  closest-deadline sort. The "Overdue" badge marks `escalated === true` rows
+  only, per the milestone wording. Normal rows link to `/complaints/:id`,
+  which is a guarded placeholder until the M067 decryption view.
