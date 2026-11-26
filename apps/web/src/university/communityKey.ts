@@ -45,8 +45,11 @@ export interface CommunityKeyOptions {
 export const communityKeyStorage = (): StorageBackend =>
   new IndexedDbStorage('usafe-university', 'community-keys');
 
-const storageKey = (universityId: string): string =>
+/** IndexedDB key of the passphrase-encrypted community key copy. */
+export const communityKeyStorageKey = (universityId: string): string =>
   `communityKeyBackup:${universityId}`;
+
+const storageKey = communityKeyStorageKey;
 
 const toBase64 = (bytes: Uint8Array): string =>
   btoa(String.fromCharCode(...bytes));

@@ -434,6 +434,7 @@ describe('MockLedger (M037)', () => {
       staffInvolved: false,
       ownerRole: 'university',
       payloadHash: 'other-payload-hash',
+      payloadLocator: null,
       createdAt: '2026-01-02T00:00:00.000Z',
       deadlineAt: '2026-01-09T00:00:00.000Z',
       status: 'not_started',
@@ -547,9 +548,10 @@ describe('MockLedger (M037)', () => {
       'c-uni1-staff',
       'c-uni1-normal',
     ]);
-    expect(Object.keys(studentList.complaints[0]!)).not.toContain(
-      'payloadLocator',
-    );
+    // Students need the payload locator to fetch the sealed payload blob
+    // (M055), but never receive evidence locators: those live inside the
+    // sealed payload, which only the community key can open.
+    expect(Object.keys(studentList.complaints[0]!)).toContain('payloadLocator');
     expect(Object.keys(studentList.complaints[0]!)).not.toContain(
       'evidenceLocator',
     );
@@ -586,7 +588,7 @@ describe('MockLedger (M037)', () => {
       complaintId: 'c-uni1-normal',
     });
     expect(studentComplaint.complaint.id).toBe('c-uni1-normal');
-    expect(Object.keys(studentComplaint.complaint)).not.toContain(
+    expect(Object.keys(studentComplaint.complaint)).toContain(
       'payloadLocator',
     );
 

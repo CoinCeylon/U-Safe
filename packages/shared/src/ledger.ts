@@ -320,6 +320,7 @@ const complaintRecordResultSchema = z.object({
   staffInvolved: z.boolean(),
   ownerRole: z.enum(['university', 'ugc']),
   payloadHash: z.string().min(1),
+  payloadLocator: z.string().nullable(),
   createdAt: z.string().datetime(),
   deadlineAt: z.string().datetime(),
   status: z.enum(['not_started', 'pending_investigation', 'finished']),

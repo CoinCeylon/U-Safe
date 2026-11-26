@@ -72,6 +72,7 @@ type ComplaintRow = {
   staff_involved: number;
   owner_role: string;
   payload_hash: string;
+  payload_locator: string | null;
   created_at: string;
   deadline_at: string;
   status: string;
@@ -582,7 +583,7 @@ export class MockLedger implements LedgerAdapter {
     const rows = this.db
       .prepare(
         `SELECT id, university_id, category, urgency, staff_involved, owner_role,
-                payload_hash, created_at, deadline_at, status, escalated, reopened,
+                payload_hash, payload_locator, created_at, deadline_at, status, escalated, reopened,
                 support_count, outcome_hash, last_updated_at
          FROM ml_complaints
          ${clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''}
@@ -764,7 +765,7 @@ export class MockLedger implements LedgerAdapter {
     return this.db
       .prepare(
         `SELECT id, university_id, category, urgency, staff_involved, owner_role,
-                payload_hash, created_at, deadline_at, status, escalated, reopened,
+                payload_hash, payload_locator, created_at, deadline_at, status, escalated, reopened,
                 support_count, outcome_hash, last_updated_at
          FROM ml_complaints WHERE id = ?`,
       )
@@ -780,6 +781,7 @@ export class MockLedger implements LedgerAdapter {
       staffInvolved: row.staff_involved === 1,
       ownerRole: row.owner_role as OwnerRole,
       payloadHash: row.payload_hash,
+      payloadLocator: row.payload_locator,
       createdAt: row.created_at,
       deadlineAt: row.deadline_at,
       status: row.status as Status,

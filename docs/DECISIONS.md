@@ -192,3 +192,34 @@ Record package names, versions and adaptations here.
   closest-deadline sort. The "Overdue" badge marks `escalated === true` rows
   only, per the milestone wording. Normal rows link to `/complaints/:id`,
   which is a guarded placeholder until the M067 decryption view.
+- M067 wire formats, defined now because the M060 writer does not exist yet
+  and recorded in `packages/shared/src/payloadBlob.ts`: the sealed payload
+  blob is a JSON document `{v:1, iv: base64, ciphertext: base64, payloadHash:
+  hex}` (the `@usafe/crypto` SealedPayload components); its own SHA-256 is the
+  `payloadLocator` stored in the ledger. The plaintext payload is
+  `{description, accusedPersonDetails?, evidence[]}`; each evidence manifest
+  entry is `{name, type, size, blobHash, sha256, wrappedKey}` where `blobHash`
+  is the SHA-256 of the encrypted blob (its locator) and `sha256` is the
+  plaintext hash for the integrity tick. An evidence blob is the raw
+  concatenation of `encryptFile` chunks (`iv || ciphertext`, 1 MB + 28 bytes
+  each except the last).
+- The full complaint record now carries `payloadLocator` (nullable) for every
+  viewer role: students must fetch the sealed blob to read descriptions
+  (M055), and the blob is sealed under the community key they already hold, so
+  the locator reveals nothing. Redacted staff-involved rows never carry it.
+  The mock test that asserted students never see `payloadLocator` was updated;
+  the "no evidence locators for students" rule still holds because evidence
+  locators live inside the sealed payload.
+- The M067 detail page unlocks the community key from the M065 passphrase
+  backup, either the copy stored in this browser (admin who created the key)
+  or an imported backup file on investigator machines. The key stays in memory
+  only. Evidence integrity: green "Integrity verified" tick when the chunked
+  GCM decryption succeeds, the size matches the manifest and the plaintext
+  SHA-256 matches; any failure (tampered blob, wrong manifest) shows a red
+  warning instead of the file.
+- Because the M060 submission pipeline has not been built, no seeded complaint
+  carries a payload yet: `payloadLocator` is null in existing data and the
+  detail page shows a "no encrypted payload" note for those. The done-when
+  (a tampered blob shows a red integrity warning) is covered by
+  `evidenceCrypto.test.ts`, which flips a ciphertext byte and asserts the
+  decryption fails, plus manifest hash/size mismatch cases.
