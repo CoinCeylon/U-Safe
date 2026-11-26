@@ -24,6 +24,12 @@ export interface ComplaintRecord {
    * pipeline). Redacted (staff-involved) records never carry this field.
    */
   payloadLocator: string | null;
+  /**
+   * Blob locator of the sealed outcome message (latest recorded note).
+   * Present once the complaint was moved to finished with an uploaded
+   * outcome blob; null otherwise.
+   */
+  outcomeLocator: string | null;
   createdAt: string;
   deadlineAt: string;
   status: Status;

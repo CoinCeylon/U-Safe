@@ -199,6 +199,12 @@ export interface UpdateStatusInput {
   complaintId: string;
   newStatus: Status;
   outcomeHash: string | null;
+  /**
+   * Blob locator (SHA-256) of the sealed outcome message. Required in
+   * practice when finishing (M068); optional in the schema so older callers
+   * and tests that finish without a stored blob still pass.
+   */
+  outcomeLocator?: string | null;
   ownerRole: 'university' | 'ugc';
 }
 
@@ -212,6 +218,7 @@ export const updateStatusInputSchema = z
     complaintId: z.string().min(1),
     newStatus: z.enum(['not_started', 'pending_investigation', 'finished']),
     outcomeHash: z.string().nullable(),
+    outcomeLocator: z.string().min(1).nullable().optional(),
     ownerRole: z.enum(['university', 'ugc']),
   })
   .strict() satisfies z.ZodType<UpdateStatusInput>;
@@ -321,6 +328,7 @@ const complaintRecordResultSchema = z.object({
   ownerRole: z.enum(['university', 'ugc']),
   payloadHash: z.string().min(1),
   payloadLocator: z.string().nullable(),
+  outcomeLocator: z.string().nullable(),
   createdAt: z.string().datetime(),
   deadlineAt: z.string().datetime(),
   status: z.enum(['not_started', 'pending_investigation', 'finished']),

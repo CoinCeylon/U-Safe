@@ -10,7 +10,10 @@
 // in encrypted SecureStore so the button survives a reload.
 
 import type { Status } from '@usafe/shared';
+import { openPayload } from '@usafe/crypto';
+import { bytesToHex, parseSealedPayloadBlob } from '@usafe/shared';
 import { getStudentSecret } from './unlock';
+import { loadEnrollment } from './enroll';
 import { getCachedCredential, refreshCredential } from './credential';
 import { ensureUnlocked } from './session';
 import { hasSupported, rememberSupported } from './supported';
@@ -37,6 +40,7 @@ interface ComplaintView {
   ownerRole: string;
   escalated: boolean;
   outcomeHash: string | null;
+  outcomeLocator?: string | null;
   createdAt: string;
 }
 
@@ -127,8 +131,12 @@ export async function renderDetail(
     if (complaint.status === 'finished' && complaint.outcomeHash) {
       const outcome = document.createElement('p');
       outcome.className = 'mt-3 text-sm text-slate-600';
-      outcome.textContent = `Outcome recorded (${complaint.outcomeHash.slice(0, 12)}…)`;
+      outcome.textContent = 'Outcome recorded.';
       card.append(outcome);
+      // M068: the university sealed the outcome with the community key;
+      // enrolled students decrypt it locally (no identity is attached to the
+      // blob fetch, which uses only the public locator).
+      void renderDecryptedOutcome(card, complaint);
     }
 
     const timeline = document.createElement('section');
@@ -268,6 +276,60 @@ function unlockPrompt(outlet: HTMLElement, complaintId: string): HTMLElement {
 
 function supportText(count: number): string {
   return `${count} ${count === 1 ? 'student supports' : 'students support'} this complaint`;
+}
+
+/**
+ * Fetches the sealed outcome blob and decrypts it with the community key
+ * received at enrollment. On any failure the plain "Outcome recorded." note
+ * stays; a verification mismatch adds a visible warning instead of text.
+ */
+async function renderDecryptedOutcome(
+  card: HTMLElement,
+  complaint: ComplaintView,
+): Promise<void> {
+  if (complaint.outcomeLocator === null || complaint.outcomeLocator === undefined) {
+    return;
+  }
+  const enrollment = await loadEnrollment();
+  if (enrollment === null || enrollment.communityKey === null) {
+    return;
+  }
+  try {
+    const response = await fetch(`/api/blobs/${complaint.outcomeLocator}`);
+    if (!response.ok) {
+      throw new Error('blob unavailable');
+    }
+    const sealed = parseSealedPayloadBlob(await response.text());
+    const keyBytes = Uint8Array.from(atob(enrollment.communityKey), (c) =>
+      c.charCodeAt(0),
+    );
+    const payload = (await openPayload(sealed, keyBytes)) as {
+      message?: unknown;
+    };
+    if (typeof payload.message !== 'string') {
+      throw new Error('unexpected outcome format');
+    }
+    if (bytesToHex(sealed.payloadHash) !== complaint.outcomeHash) {
+      throw new Error('outcome hash mismatch');
+    }
+
+    const box = document.createElement('div');
+    box.className = 'mt-3 rounded-md border border-slate-200 bg-slate-50 p-3';
+    const heading = document.createElement('p');
+    heading.className = 'text-xs font-semibold uppercase tracking-wide text-slate-500';
+    heading.textContent = 'Outcome';
+    const message = document.createElement('p');
+    message.className = 'mt-1 text-sm text-slate-700';
+    message.textContent = payload.message;
+    box.append(heading, message);
+    card.append(box);
+  } catch {
+    const warning = document.createElement('p');
+    warning.className = 'mt-1 text-xs text-danger';
+    warning.textContent =
+      'The outcome message could not be decrypted or verified.';
+    card.append(warning);
+  }
 }
 
 function statusLabel(status: Status): string {

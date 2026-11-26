@@ -6,7 +6,10 @@ import {
 } from '@usafe/crypto';
 import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
@@ -107,6 +110,98 @@ describe('POST /api/complaints/:id/status', () => {
       )
       .get('complaint-1') as { count: number };
     expect(history.count).toBe(0);
+  });
+
+  it('finishes with an uploaded outcome blob and exposes the locator (M068)', async () => {
+    const now = new Date().toISOString();
+    db.prepare(
+      `
+      INSERT INTO ml_complaints (
+        id, university_id, category, urgency, staff_involved, owner_role,
+        payload_hash, payload_locator, created_at, deadline_at, status,
+        escalated, reopened, support_count, outcome_hash, last_updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, 0, 0, NULL, ?)
+    `,
+    ).run(
+      'complaint-2',
+      'uni-1',
+      'verbal',
+      'normal',
+      0,
+      'university',
+      'payload-hash',
+      now,
+      now,
+      'pending_investigation',
+      now,
+    );
+
+    const staffId = db
+      .prepare(
+        `INSERT INTO staff (university_id, role, address, public_key_jwk)
+         VALUES ('uni-1', 'investigator', 'staff-2', NULL)`,
+      )
+      .run().lastInsertRowid;
+    const token = issueSession(db, Number(staffId));
+    const ledger = new MockLedger(db);
+    const blobDir = mkdtempSync(join(tmpdir(), 'usafe-blobs-'));
+    app = await buildApp(config, db, blobDir, undefined, undefined, ledger);
+
+    // 1. Upload the sealed outcome blob exactly as the portal does.
+    const blobBody = Buffer.from('sealed-outcome-blob');
+    const blobHash = createHash('sha256').update(blobBody).digest('hex');
+    const upload = await app.inject({
+      method: 'POST',
+      url: `/api/blobs?hash=${blobHash}`,
+      headers: {
+        'content-type': 'application/octet-stream',
+        authorization: `Bearer ${token}`,
+      },
+      payload: blobBody,
+    });
+    expect(upload.statusCode).toBe(200);
+
+    // 2. Finish the complaint with the outcome hash and blob locator.
+    const outcomeHash = createHash('sha256')
+      .update('"2 students suspended for one semester"')
+      .digest('hex');
+    const finish = await app.inject({
+      method: 'POST',
+      url: '/api/complaints/complaint-2/status',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        newStatus: 'finished',
+        outcomeHash,
+        outcomeLocator: blobHash,
+      },
+    });
+    expect(finish.statusCode).toBe(200);
+    expect(finish.json<{ status: string }>().status).toBe('finished');
+
+    // 3. The locator is recorded in ml_notes for the student portal to fetch.
+    const note = db
+      .prepare('SELECT sealed_blob_hash FROM ml_notes WHERE complaint_id = ?')
+      .get('complaint-2') as { sealed_blob_hash: string };
+    expect(note.sealed_blob_hash).toBe(blobHash);
+
+    // 4. A student reading the complaint gets status, hash and locator.
+    const detail = await app.inject({
+      method: 'GET',
+      url: '/api/complaints/complaint-2?university=uni-1',
+    });
+    expect(detail.statusCode).toBe(200);
+    const { complaint } = detail.json<{
+      complaint: {
+        status: string;
+        outcomeHash: string | null;
+        outcomeLocator: string | null;
+      };
+    }>();
+    expect(complaint.status).toBe('finished');
+    expect(complaint.outcomeHash).toBe(outcomeHash);
+    expect(complaint.outcomeLocator).toBe(blobHash);
+
+    rmSync(blobDir, { recursive: true, force: true });
   });
 });
 

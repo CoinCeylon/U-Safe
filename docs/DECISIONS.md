@@ -223,3 +223,27 @@ Record package names, versions and adaptations here.
   (a tampered blob shows a red integrity warning) is covered by
   `evidenceCrypto.test.ts`, which flips a ciphertext byte and asserts the
   decryption fails, plus manifest hash/size mismatch cases.
+- M068 outcome handling: the ledger input gained an optional `outcomeLocator`
+  (required in practice when finishing; older callers without it still pass).
+  The mock stores it in the existing `ml_notes` table, records `outcomeHash`
+  as the history row's `note_hash`, and full complaint records now expose
+  `outcomeLocator` (latest note) so student portals can fetch the sealed
+  outcome. The server route validates the locator as 64-hex.
+- The outcome plaintext is `{v: 1, message}` sealed with the community key
+  (`sealOutcome` in `outcomeSeal.ts`) and serialized with the same
+  `serializeSealedPayloadBlob` document format as complaint payloads;
+  `outcomeHash` is the SHA-256 of that plaintext (matching the sealed
+  document's internal `payloadHash`), the locator is the SHA-256 of the blob
+  document. The student detail page verifies the internal hash, the ledger
+  hash and the GCM tag before showing the message; old enrollments without a
+  delivered community key keep the plain "Outcome recorded." note.
+- Both forward transitions show a confirmation summary before submitting
+  ("status cannot be undone"), not only the finish modal. The finish flow
+  requires the community key in memory: without it the control shows the
+  shared community-key gate instead of the modal.
+- The M068 done-when is read as "a student opening the complaint sees the new
+  status and the decrypted outcome immediately" — the detail page fetches the
+  record and blob directly, well within two seconds. The student detail page
+  does not live-refresh on status events (the feed does); it shows the new
+  state on the next open. Covered end-to-end by the M068 integration test in
+  `server/src/app.test.ts` (blob upload -> status POST -> student GET).

@@ -74,6 +74,12 @@ const newDb = (): { db: Database.Database; dir: string } => {
       note_hash TEXT,
       FOREIGN KEY (complaint_id) REFERENCES ml_complaints (id)
     );
+    CREATE TABLE ml_notes (
+      complaint_id TEXT NOT NULL,
+      sealed_blob_hash TEXT NOT NULL,
+      at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (complaint_id) REFERENCES ml_complaints (id)
+    );
   `);
   return { db, dir };
 };
@@ -435,6 +441,7 @@ describe('MockLedger (M037)', () => {
       ownerRole: 'university',
       payloadHash: 'other-payload-hash',
       payloadLocator: null,
+      outcomeLocator: null,
       createdAt: '2026-01-02T00:00:00.000Z',
       deadlineAt: '2026-01-09T00:00:00.000Z',
       status: 'not_started',
@@ -981,6 +988,92 @@ describe('MockLedger (M037)', () => {
       .prepare(`SELECT outcome_hash FROM ml_complaints WHERE id = ?`)
       .get(complaintId) as { outcome_hash: string | null };
     expect(row.outcome_hash).toBe('outcome-hash-123');
+
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('updateStatus stores the outcome blob locator in ml_notes and exposes it (M068)', async () => {
+    const { db, dir } = newDb();
+    db.prepare(
+      `INSERT INTO universities (id, name, domain, enrollment_ceiling) VALUES (?, ?, ?, ?)`,
+    ).run('uni-1', 'Test University', 'test.ac.lk', 10);
+    const ledger = new MockLedger(db);
+    db.prepare(
+      `INSERT INTO ml_complaints (
+        id, university_id, category, urgency, staff_involved, owner_role,
+        payload_hash, payload_locator, created_at, deadline_at, status,
+        escalated, reopened, support_count, outcome_hash, last_updated_at
+      ) VALUES ('c-1', 'uni-1', 'verbal', 'normal', 0, 'university',
+        'payload-hash', NULL, '2026-01-01T00:00:00.000Z',
+        '2026-01-08T00:00:00.000Z', 'not_started', 0, 0, 0, NULL,
+        '2026-01-01T00:00:00.000Z')`,
+    ).run();
+
+    await ledger.updateStatus({
+      complaintId: 'c-1',
+      newStatus: 'pending_investigation',
+      outcomeHash: null,
+      ownerRole: 'university',
+    });
+    await ledger.updateStatus({
+      complaintId: 'c-1',
+      newStatus: 'finished',
+      outcomeHash: 'a'.repeat(64),
+      outcomeLocator: 'b'.repeat(64),
+      ownerRole: 'university',
+    });
+
+    // The locator is stored in ml_notes and exposed on the record.
+    const note = db
+      .prepare(`SELECT sealed_blob_hash FROM ml_notes WHERE complaint_id = 'c-1'`)
+      .all() as Array<{ sealed_blob_hash: string }>;
+    expect(note).toEqual([{ sealed_blob_hash: 'b'.repeat(64) }]);
+
+    const history = await ledger.getHistory({
+      viewerRole: 'university',
+      universityId: 'uni-1',
+      complaintId: 'c-1',
+    });
+    // No filing-history row was inserted for this complaint, so the finished
+    // entry is the second one.
+    expect(history.entries).toHaveLength(2);
+    expect(history.entries[1]!.noteHash).toBe('a'.repeat(64));
+
+    const record = await ledger.getComplaint({
+      viewerRole: 'student',
+      universityId: 'uni-1',
+      complaintId: 'c-1',
+    });
+    expect(
+      (record.complaint as { outcomeLocator: string | null }).outcomeLocator,
+    ).toBe('b'.repeat(64));
+
+    // Finishing without a locator (legacy) leaves ml_notes empty.
+    db.prepare(
+      `INSERT INTO ml_complaints (
+        id, university_id, category, urgency, staff_involved, owner_role,
+        payload_hash, payload_locator, created_at, deadline_at, status,
+        escalated, reopened, support_count, outcome_hash, last_updated_at
+      ) VALUES ('c-2', 'uni-1', 'verbal', 'normal', 0, 'university',
+        'payload-hash', NULL, '2026-01-01T00:00:00.000Z',
+        '2026-01-08T00:00:00.000Z', 'pending_investigation', 0, 0, 0, NULL,
+        '2026-01-01T00:00:00.000Z')`,
+    ).run();
+    await ledger.updateStatus({
+      complaintId: 'c-2',
+      newStatus: 'finished',
+      outcomeHash: 'c'.repeat(64),
+      ownerRole: 'university',
+    });
+    const legacy = await ledger.getComplaint({
+      viewerRole: 'student',
+      universityId: 'uni-1',
+      complaintId: 'c-2',
+    });
+    expect(
+      (legacy.complaint as { outcomeLocator: string | null }).outcomeLocator,
+    ).toBeNull();
 
     db.close();
     rmSync(dir, { recursive: true, force: true });

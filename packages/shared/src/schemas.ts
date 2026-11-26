@@ -37,6 +37,7 @@ export const complaintRecordSchema = z.object({
   ownerRole: ownerRoleSchema,
   payloadHash: z.string().min(1),
   payloadLocator: z.string().nullable(),
+  outcomeLocator: z.string().nullable(),
   createdAt: z.string().datetime(),
   deadlineAt: z.string().datetime(),
   status: statusSchema,

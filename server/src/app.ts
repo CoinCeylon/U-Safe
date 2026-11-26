@@ -70,6 +70,11 @@ const enrollSchema = z.object({
 const complaintStatusSchema = z.object({
   newStatus: z.enum(['not_started', 'pending_investigation', 'finished']),
   outcomeHash: z.string().min(1).nullable().default(null),
+  outcomeLocator: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/)
+    .nullable()
+    .default(null),
 });
 const communityKeySchema = z
   .object({
@@ -747,6 +752,7 @@ export const buildApp = async (
           complaintId: request.params.id,
           newStatus: parsed.data.newStatus,
           outcomeHash: parsed.data.outcomeHash,
+          outcomeLocator: parsed.data.outcomeLocator,
           ownerRole: staffOwnerRole(staff),
         });
       } catch (error) {
