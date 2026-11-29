@@ -492,3 +492,7 @@ fixing agent did not commit anything; all changes are left for human review.
   typo cannot silently exclude a continuing student. Re-enrollment reuses the
   existing OTP flow and wallet-derived secret rather than linking a commitment
   to a roster identity, preserving the no-identity-pairing rule.
+- M071: a semester is a UTC calendar half-year (January–June or July–December).
+  Re-issue stores the last timestamp on the hashed roster entry and refuses a
+  second request in that semester. It clears roster eligibility for enrollment
+  only; the previous anonymous leaf is not revoked or linked to the roster.

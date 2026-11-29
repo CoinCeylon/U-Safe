@@ -527,7 +527,47 @@ describe('M025 roster import route', () => {
       db
         .prepare('SELECT MAX(epoch) AS epoch FROM ml_epochs WHERE university_id = ?')
         .get('uni-1'),
-    ).toMatchObject({ epoch: 2 });
+      ).toMatchObject({ epoch: 2 });
+  });
+
+  it('allows wallet-loss re-enrollment once per semester without revoking the old leaf', async () => {
+    const email = 'wallet-loss@one.edu';
+    const hash = emailHash(config.EMAIL_HASH_SALT, email);
+    db.prepare(
+      'INSERT INTO roster (university_id, email_hash, enrolled_at) VALUES (?, ?, ?)',
+    ).run('uni-1', hash, new Date().toISOString());
+    const ledger = new MockLedger(db);
+    await ledger.enrollCommitment({
+      universityId: 'uni-1',
+      commitment: 'a'.repeat(64),
+    });
+
+    const request = () =>
+      app!.inject({
+        method: 'POST',
+        url: '/api/university/uni-1/roster/reissue',
+        headers: {
+          authorization: `Bearer ${registrarToken}`,
+          'content-type': 'application/json',
+        },
+        payload: { email },
+      });
+    const first = await request();
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toEqual({ ok: true });
+    expect(first.body).not.toContain(email);
+    expect(
+      db.prepare('SELECT enrolled_at, reissued_at FROM roster WHERE email_hash = ?')
+        .get(hash),
+    ).toMatchObject({ enrolled_at: null });
+    expect(
+      db.prepare('SELECT COUNT(*) AS count FROM ml_leaves WHERE university_id = ?')
+        .get('uni-1'),
+    ).toMatchObject({ count: 1 });
+
+    const second = await request();
+    expect(second.statusCode).toBe(409);
+    expect(second.body).not.toContain(email);
   });
 });
 

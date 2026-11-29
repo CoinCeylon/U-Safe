@@ -119,3 +119,4 @@ M062 | fixed | the student help page and onboarding copy disclose that the serve
 M064 | fixed | public-key registration is admin-only, and non-admin key setup explains that an administrator must register the key
 M069 | done | registrar CSV import, row-level error reporting, and automatically refreshed aggregate enrollment/ceiling progress without exposing individual enrollment status
 M070 | done | academic-year rollover validates continuing rosters, creates a fresh epoch, resets eligibility, and keeps prior tree roots valid for 14 days
+M071 | done | registrar wallet-loss re-issue hashes the roster lookup email, clears enrollment, and limits each eligible entry to one re-issue per UTC semester

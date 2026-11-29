@@ -22,9 +22,11 @@ import {
   wrapForDelivery,
 } from './services/communityKeys.js';
 import {
+  allowRosterReenrollment,
   findContinuingRoster,
   getRosterStats,
   importRoster,
+  RosterReissueError,
 } from './services/roster.js';
 import { createMailer, type Mailer } from './services/mailer.js';
 import { OtpService } from './services/otp.js';
@@ -428,6 +430,42 @@ export const buildApp = async (
         return {
           error: error instanceof Error ? error.message : 'rollover failed',
         };
+      }
+    },
+  );
+
+  // M071: a registrar can clear one enrolled roster entry after wallet loss.
+  // The email is immediately hashed for lookup and is never persisted or
+  // echoed; the old anonymous commitment remains in its current tree epoch.
+  app.post<{ Params: { id: string }; Body: { email?: string } }>(
+    '/api/university/:id/roster/reissue',
+    { preHandler: requireStaff(['registrar', 'admin']) },
+    (request, reply) => {
+      if (
+        request.staff === undefined ||
+        request.staff.university_id !== request.params.id
+      ) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
+      const parsed = z
+        .object({ email: z.string().email() })
+        .safeParse(request.body);
+      if (!parsed.success) {
+        reply.code(400);
+        return { error: 'invalid request' };
+      }
+      try {
+        allowRosterReenrollment(
+          db,
+          request.params.id,
+          parsed.data.email,
+          config.EMAIL_HASH_SALT,
+        );
+        return { ok: true };
+      } catch (error) {
+        reply.code(error instanceof RosterReissueError ? 409 : 400);
+        return { error: 'Could not allow re-enrollment for this roster entry.' };
       }
     },
   );

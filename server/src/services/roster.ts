@@ -21,6 +21,19 @@ export interface ContinuingRosterResult extends RosterImportResult {
   rosterIds: number[];
 }
 
+export type ReissueFailure =
+  | 'not_found'
+  | 'not_eligible'
+  | 'not_enrolled'
+  | 'already_reissued';
+
+export class RosterReissueError extends Error {
+  constructor(readonly reason: ReissueFailure) {
+    super('could not allow re-enrollment for this roster entry');
+    this.name = 'RosterReissueError';
+  }
+}
+
 const emailSchema = z.string().email();
 
 export const emailHash = (salt: string, email: string): string =>
@@ -201,4 +214,66 @@ export const findContinuingRoster = (
     errors,
     rosterIds,
   };
+};
+
+/**
+ * Clears a current roster entry's enrollment flag for wallet recovery. The
+ * email is hashed for lookup, and a UTC Jan/July semester window limits use.
+ */
+export const allowRosterReenrollment = (
+  db: Database.Database,
+  universityId: string,
+  email: string,
+  salt: string,
+  now: Date = new Date(),
+): void => {
+  const startMonth = now.getUTCMonth() < 6 ? 0 : 6;
+  const semesterStart = new Date(
+    Date.UTC(now.getUTCFullYear(), startMonth, 1),
+  ).toISOString();
+  const reissuedAt = now.toISOString();
+  const hash = emailHash(salt, email.trim());
+
+  const transaction = db.transaction(() => {
+    const row = db
+      .prepare(
+        `SELECT id, eligible, enrolled_at, reissued_at
+         FROM roster WHERE university_id = ? AND email_hash = ?`,
+      )
+      .get(universityId, hash) as
+      | {
+          id: number;
+          eligible: number;
+          enrolled_at: string | null;
+          reissued_at: string | null;
+        }
+      | undefined;
+    if (row === undefined) {
+      throw new RosterReissueError('not_found');
+    }
+    if (
+      row.reissued_at !== null &&
+      Date.parse(row.reissued_at) >= Date.parse(semesterStart)
+    ) {
+      throw new RosterReissueError('already_reissued');
+    }
+    if (row.eligible !== 1) {
+      throw new RosterReissueError('not_eligible');
+    }
+    if (row.enrolled_at === null) {
+      throw new RosterReissueError('not_enrolled');
+    }
+
+    const updated = db
+      .prepare(
+        `UPDATE roster SET enrolled_at = NULL, reissued_at = ?
+         WHERE id = ? AND eligible = 1 AND enrolled_at IS NOT NULL
+           AND (reissued_at IS NULL OR reissued_at < ?)`,
+      )
+      .run(reissuedAt, row.id, semesterStart);
+    if (updated.changes !== 1) {
+      throw new RosterReissueError('already_reissued');
+    }
+  });
+  transaction();
 };

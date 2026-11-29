@@ -146,11 +146,51 @@ export const renderRoster = (
     rolloverStatus,
   );
 
+  const reissueBody = document.createElement('div');
+  reissueBody.className = 'flex flex-col gap-3';
+  const reissueNotice = document.createElement('p');
+  reissueNotice.className = 'text-sm text-slate-600';
+  reissueNotice.textContent =
+    'For a student who lost their wallet, allow re-enrollment once per semester. The old anonymous tree leaf is not revoked and remains until the next rollover.';
+  const reissueLabel = document.createElement('label');
+  reissueLabel.htmlFor = 'roster-reissue-email';
+  reissueLabel.className = 'text-sm font-medium text-slate-700';
+  reissueLabel.textContent = 'Student university email';
+  const reissueEmail = document.createElement('input');
+  reissueEmail.id = 'roster-reissue-email';
+  reissueEmail.type = 'email';
+  reissueEmail.required = true;
+  reissueEmail.autocomplete = 'off';
+  reissueEmail.className =
+    'w-full max-w-md rounded-md border border-slate-300 px-3 py-2 text-sm';
+  const reissueStatus = document.createElement('p');
+  reissueStatus.className = 'text-sm text-slate-600';
+  reissueStatus.setAttribute('aria-live', 'polite');
+  const reissueButton = button({
+    label: 'Allow re-enrollment',
+    disabled: true,
+    onClick: () => {
+      void allowReenrollment();
+    },
+  });
+  reissueEmail.addEventListener('input', () => {
+    reissueButton.disabled = !reissueEmail.checkValidity();
+    reissueStatus.textContent = '';
+  });
+  reissueBody.append(
+    reissueNotice,
+    reissueLabel,
+    reissueEmail,
+    reissueButton,
+    reissueStatus,
+  );
+
   section.append(
     heading,
     statsCard,
     card('Import roster CSV', uploadBody),
     card('Academic-year rollover', rolloverBody),
+    card('Wallet-loss re-issue', reissueBody),
   );
   outlet.replaceChildren(section);
 
@@ -289,6 +329,45 @@ export const renderRoster = (
       rollingOver = false;
       rolloverButton.disabled = rolloverFile === null;
       rolloverButton.textContent = 'Start new academic year';
+    }
+  }
+
+  async function allowReenrollment(): Promise<void> {
+    if (!reissueEmail.checkValidity() || reissueButton.disabled) {
+      reissueEmail.reportValidity();
+      return;
+    }
+    reissueButton.disabled = true;
+    reissueButton.textContent = 'Updating…';
+    reissueStatus.textContent = '';
+    try {
+      const response = await fetch(
+        `/api/university/${encodeURIComponent(activeUniversityId)}/roster/reissue`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${session.token}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ email: reissueEmail.value }),
+        },
+      );
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(result.error ?? 'Could not allow re-enrollment for this entry.');
+      }
+      reissueStatus.textContent =
+        'Re-enrollment permission was updated. The old tree leaf remains until rollover.';
+      reissueEmail.value = '';
+      await refreshStats();
+    } catch (error) {
+      reissueStatus.textContent =
+        error instanceof Error
+          ? error.message
+          : 'Could not allow re-enrollment for this entry.';
+    } finally {
+      reissueButton.textContent = 'Allow re-enrollment';
+      reissueButton.disabled = !reissueEmail.checkValidity();
     }
   }
 
