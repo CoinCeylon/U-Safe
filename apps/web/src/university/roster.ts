@@ -1,0 +1,302 @@
+// Registrar roster import and privacy-preserving enrollment counts (M069).
+
+import { button } from '../ui/button';
+import { card } from '../ui/card';
+import type { StaffSession } from './auth';
+
+interface RosterStats {
+  rosterCount: number;
+  enrolledCount: number;
+  notEnrolledCount: number;
+  enrollmentCeiling: number;
+}
+
+interface ImportResult {
+  accepted: number;
+  rejected: number;
+  errors: Array<{ row: number; reason: string }>;
+  error?: string;
+}
+
+const REFRESH_INTERVAL_MS = 2500;
+
+export const renderRoster = (
+  outlet: HTMLElement,
+  session: StaffSession,
+): void => {
+  const universityId = session.staff.universityId;
+  if (universityId === null) {
+    outlet.replaceChildren(errorMessage('This account has no university assigned.'));
+    return;
+  }
+  const activeUniversityId: string = universityId;
+
+  const section = document.createElement('section');
+  section.className = 'flex flex-col gap-4';
+
+  const heading = document.createElement('h2');
+  heading.className = 'text-xl font-semibold text-slate-900';
+  heading.textContent = 'Registrar tools';
+
+  const stats = createStatsContent();
+  const statsCard = document.createElement('div');
+  statsCard.append(card('Enrollment summary', stats));
+  const statsStatus = document.createElement('p');
+  statsStatus.className = 'text-xs text-slate-500';
+  statsStatus.setAttribute('aria-live', 'polite');
+  statsStatus.textContent = 'Loading aggregate counts…';
+  statsCard.append(statsStatus);
+
+  const uploadBody = document.createElement('div');
+  uploadBody.className = 'flex flex-col gap-3';
+  const instruction = document.createElement('p');
+  instruction.className = 'text-sm text-slate-600';
+  instruction.textContent = 'Upload a CSV with email,index_number columns. Individual enrollment status is never shown.';
+
+  const dropArea = document.createElement('label');
+  dropArea.className =
+    'flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 p-6 text-center hover:border-primary';
+  dropArea.tabIndex = 0;
+  dropArea.setAttribute('aria-label', 'Choose a roster CSV or drop it here');
+  const dropTitle = document.createElement('span');
+  dropTitle.className = 'text-sm font-medium text-slate-700';
+  dropTitle.textContent = 'Drop a roster CSV here or choose a file';
+  const fileInput = document.createElement('input');
+  fileInput.type = 'file';
+  fileInput.accept = '.csv,text/csv';
+  fileInput.className = 'block w-full max-w-xs text-sm text-slate-600';
+  dropArea.append(dropTitle, fileInput);
+
+  const selectedFile = document.createElement('p');
+  selectedFile.className = 'text-sm text-slate-600';
+  selectedFile.setAttribute('aria-live', 'polite');
+  selectedFile.textContent = 'No file selected.';
+  const uploadButton = button({
+    label: 'Upload roster',
+    disabled: true,
+    onClick: () => {
+      void uploadRoster();
+    },
+  });
+  const uploadStatus = document.createElement('div');
+  uploadStatus.setAttribute('aria-live', 'polite');
+
+  uploadBody.append(
+    instruction,
+    dropArea,
+    selectedFile,
+    uploadButton,
+    uploadStatus,
+  );
+  section.append(heading, statsCard, card('Import roster CSV', uploadBody));
+  outlet.replaceChildren(section);
+
+  let file: File | null = null;
+  let uploading = false;
+
+  const chooseFile = (candidate: File | undefined): void => {
+    if (candidate === undefined) {
+      return;
+    }
+    if (!candidate.name.toLowerCase().endsWith('.csv')) {
+      file = null;
+      selectedFile.textContent = 'Choose a file with the .csv extension.';
+      uploadButton.disabled = true;
+      return;
+    }
+    file = candidate;
+    selectedFile.textContent = `Selected: ${candidate.name}`;
+    uploadButton.disabled = uploading;
+    uploadStatus.replaceChildren();
+  };
+
+  fileInput.addEventListener('change', () => {
+    chooseFile(fileInput.files?.[0]);
+  });
+  dropArea.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    dropArea.classList.add('border-primary', 'bg-primary-light');
+  });
+  dropArea.addEventListener('dragleave', () => {
+    dropArea.classList.remove('border-primary', 'bg-primary-light');
+  });
+  dropArea.addEventListener('drop', (event) => {
+    event.preventDefault();
+    dropArea.classList.remove('border-primary', 'bg-primary-light');
+    chooseFile(event.dataTransfer?.files[0]);
+  });
+  dropArea.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      fileInput.click();
+    }
+  });
+
+  async function uploadRoster(): Promise<void> {
+    if (file === null || uploading) {
+      return;
+    }
+    uploading = true;
+    uploadButton.disabled = true;
+    uploadButton.textContent = 'Uploading…';
+    uploadStatus.replaceChildren();
+    try {
+      const response = await fetch(
+        `/api/university/${encodeURIComponent(activeUniversityId)}/roster`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${session.token}`,
+            'content-type': 'text/csv',
+          },
+          body: await file.text(),
+        },
+      );
+      const result = (await response.json()) as ImportResult;
+      if (!response.ok) {
+        throw new Error(result.error ?? `Roster upload failed (${response.status}).`);
+      }
+      renderImportResult(uploadStatus, result);
+      file = null;
+      fileInput.value = '';
+      selectedFile.textContent = 'No file selected.';
+      await refreshStats();
+    } catch (error) {
+      uploadStatus.replaceChildren(
+        errorMessage(
+          error instanceof Error ? error.message : 'Roster upload failed.',
+        ),
+      );
+    } finally {
+      uploading = false;
+      uploadButton.disabled = file === null;
+      uploadButton.textContent = 'Upload roster';
+    }
+  }
+
+  const refreshStats = async (): Promise<void> => {
+    try {
+      const response = await fetch(
+        `/api/university/${encodeURIComponent(activeUniversityId)}/roster/stats`,
+        { headers: { authorization: `Bearer ${session.token}` } },
+      );
+      const payload = (await response.json()) as RosterStats & { error?: string };
+      if (!response.ok) {
+        throw new Error(payload.error ?? `Could not load counts (${response.status}).`);
+      }
+      updateStats(stats, payload);
+      statsStatus.textContent = 'Counts refresh automatically while this page is open.';
+    } catch (error) {
+      statsStatus.textContent =
+        error instanceof Error ? error.message : 'Could not refresh counts.';
+    }
+  };
+
+  void refreshStats();
+  const timer = window.setInterval(() => {
+    if (!outlet.isConnected) {
+      window.clearInterval(timer);
+      return;
+    }
+    void refreshStats();
+  }, REFRESH_INTERVAL_MS);
+};
+
+const createStatsContent = (): HTMLElement => {
+  const wrapper = document.createElement('div');
+  wrapper.dataset.rosterStats = 'true';
+  wrapper.className = 'flex flex-col gap-4';
+  wrapper.append(
+    progressRow('Enrolled against roster', 'roster'),
+    progressRow('Enrolled against ceiling', 'ceiling'),
+  );
+  const pending = document.createElement('p');
+  pending.className = 'text-sm text-slate-700';
+  pending.dataset.notEnrolled = 'true';
+  pending.textContent = 'Not yet enrolled: —';
+  wrapper.append(pending);
+  return wrapper;
+};
+
+const progressRow = (
+  label: string,
+  kind: 'roster' | 'ceiling',
+): HTMLElement => {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'flex flex-col gap-1';
+  const text = document.createElement('p');
+  text.className = 'text-sm text-slate-700';
+  text.dataset.countLabel = kind;
+  text.textContent = `${label}: —`;
+  const progress = document.createElement('progress');
+  progress.className = 'h-3 w-full accent-primary';
+  progress.max = 1;
+  progress.value = 0;
+  progress.setAttribute('aria-label', label);
+  wrapper.append(text, progress);
+  return wrapper;
+};
+
+const updateStats = (wrapper: HTMLElement, stats: RosterStats): void => {
+  const rosterLabel = wrapper.querySelector<HTMLElement>(
+    '[data-count-label="roster"]',
+  );
+  const ceilingLabel = wrapper.querySelector<HTMLElement>(
+    '[data-count-label="ceiling"]',
+  );
+  const progressBars = wrapper.querySelectorAll('progress');
+  const rosterProgress = progressBars[0];
+  const ceilingProgress = progressBars[1];
+  if (
+    rosterLabel === null ||
+    ceilingLabel === null ||
+    rosterProgress === undefined ||
+    ceilingProgress === undefined
+  ) {
+    return;
+  }
+
+  rosterLabel.textContent =
+    `Enrolled against roster: ${stats.enrolledCount} / ${stats.rosterCount}`;
+  rosterProgress.max = Math.max(stats.rosterCount, 1);
+  rosterProgress.value = Math.min(stats.enrolledCount, rosterProgress.max);
+  ceilingLabel.textContent =
+    `Enrolled against ceiling: ${stats.enrolledCount} / ${stats.enrollmentCeiling}`;
+  ceilingProgress.max = Math.max(stats.enrollmentCeiling, 1);
+  ceilingProgress.value = Math.min(stats.enrolledCount, ceilingProgress.max);
+  const notEnrolled = wrapper.querySelector<HTMLElement>(
+    '[data-not-enrolled="true"]',
+  );
+  if (notEnrolled !== null) {
+    notEnrolled.textContent = `Not yet enrolled: ${stats.notEnrolledCount}`;
+  }
+};
+
+const renderImportResult = (
+  outlet: HTMLElement,
+  result: ImportResult,
+): void => {
+  const summary = document.createElement('p');
+  summary.className = 'text-sm text-slate-700';
+  summary.textContent = `Added ${result.accepted} ${result.accepted === 1 ? 'student' : 'students'}; ${result.rejected} ${result.rejected === 1 ? 'row was' : 'rows were'} rejected.`;
+  const content: Node[] = [summary];
+  if (result.errors.length > 0) {
+    const list = document.createElement('ul');
+    list.className = 'list-disc pl-5 text-sm text-danger';
+    for (const issue of result.errors) {
+      const item = document.createElement('li');
+      item.textContent = `Row ${issue.row}: ${issue.reason}`;
+      list.append(item);
+    }
+    content.push(list);
+  }
+  outlet.replaceChildren(...content);
+};
+
+const errorMessage = (text: string): HTMLElement => {
+  const message = document.createElement('p');
+  message.className = 'text-sm text-danger';
+  message.setAttribute('role', 'alert');
+  message.textContent = text;
+  return message;
+};

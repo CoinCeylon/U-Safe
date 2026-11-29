@@ -9,10 +9,45 @@ export interface RosterImportResult {
   errors: Array<{ row: number; reason: string }>;
 }
 
+export interface RosterStats {
+  rosterCount: number;
+  enrolledCount: number;
+  notEnrolledCount: number;
+  enrollmentCeiling: number;
+}
+
 const emailSchema = z.string().email();
 
 export const emailHash = (salt: string, email: string): string =>
   createHash('sha256').update(salt + email.toLowerCase()).digest('hex');
+
+/** Returns aggregate roster counts only; individual enrollment state is never exposed. */
+export const getRosterStats = (
+  db: Database.Database,
+  universityId: string,
+): RosterStats | null => {
+  const university = getUniversity(db, universityId);
+  if (university === null) {
+    return null;
+  }
+
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS roster_count,
+              COALESCE(SUM(CASE WHEN enrolled_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS enrolled_count
+       FROM roster WHERE university_id = ?`,
+    )
+    .get(universityId) as { roster_count: number; enrolled_count: number };
+  const rosterCount = Number(row.roster_count);
+  const enrolledCount = Number(row.enrolled_count);
+
+  return {
+    rosterCount,
+    enrolledCount,
+    notEnrolledCount: Math.max(0, rosterCount - enrolledCount),
+    enrollmentCeiling: university.enrollment_ceiling,
+  };
+};
 
 export const importRoster = (
   db: Database.Database,

@@ -434,6 +434,9 @@ fixing agent did not commit anything; all changes are left for human review.
   current-month check). A proof context such as `file|1999-01|0` is rejected.
   This keeps the browser's period identical to the server's even on a local
   month boundary.
+- M069: registrar counts are served as aggregates only and refreshed by the
+  roster page every 2.5 seconds. This keeps individual enrollment state out of
+  the UI and API; M072 separately uses SSE for complaint notifications.
 - M050/M063: Mesh's `BrowserWallet.getInstalledWallets()` returns both the
   stable CIP-30 `id` and a display `name`; Lace's display name is `Lace`, so
   detection uses `id === 'lace'`. Mesh's `BrowserWallet.signData` signature is

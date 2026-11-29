@@ -21,7 +21,7 @@ import {
   isValidWrappedKey,
   wrapForDelivery,
 } from './services/communityKeys.js';
-import { importRoster } from './services/roster.js';
+import { getRosterStats, importRoster } from './services/roster.js';
 import { createMailer, type Mailer } from './services/mailer.js';
 import { OtpService } from './services/otp.js';
 import { TicketService } from './services/tickets.js';
@@ -290,6 +290,13 @@ export const buildApp = async (
     '/api/university/:id/roster',
     { preHandler: requireStaff(['registrar', 'admin']) },
     (request, reply) => {
+      if (
+        request.staff === undefined ||
+        request.staff.university_id !== request.params.id
+      ) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
       const university = getUniversity(db, request.params.id);
       if (university === null) {
         reply.code(404);
@@ -326,6 +333,28 @@ export const buildApp = async (
         reply.code(400);
         return { error: (error as Error).message };
       }
+    },
+  );
+
+  // M069: the registrar receives aggregate enrollment counts only. In
+  // particular, no roster row or per-student enrollment state is returned.
+  app.get<{ Params: { id: string } }>(
+    '/api/university/:id/roster/stats',
+    { preHandler: requireStaff(['registrar', 'admin']) },
+    (request, reply) => {
+      if (
+        request.staff === undefined ||
+        request.staff.university_id !== request.params.id
+      ) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
+      const stats = getRosterStats(db, request.params.id);
+      if (stats === null) {
+        reply.code(404);
+        return { error: 'not found' };
+      }
+      return stats;
     },
   );
 

@@ -117,3 +117,4 @@ M060 | fixed | every completed pipeline step is marked done, the 26 MB blob allo
 M061 | fixed | the My complaints comment now distinguishes local receipts from the public complaint-id/blob-hash status and evidence requests
 M062 | fixed | the student help page and onboarding copy disclose that the server operator could decrypt complaint text through the delivered community key
 M064 | fixed | public-key registration is admin-only, and non-admin key setup explains that an administrator must register the key
+M069 | done | registrar CSV import, row-level error reporting, and automatically refreshed aggregate enrollment/ceiling progress without exposing individual enrollment status
