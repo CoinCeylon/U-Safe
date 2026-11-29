@@ -1,4 +1,4 @@
-// Registrar roster import and privacy-preserving enrollment counts (M069).
+// Registrar roster import, enrollment counts and rollover (M069/M070).
 
 import { button } from '../ui/button';
 import { card } from '../ui/card';
@@ -16,6 +16,15 @@ interface ImportResult {
   rejected: number;
   errors: Array<{ row: number; reason: string }>;
   error?: string;
+}
+
+interface RolloverResult {
+  accepted?: number;
+  rejected?: number;
+  errors?: Array<{ row: number; reason: string }>;
+  error?: string;
+  epoch?: number;
+  root?: string;
 }
 
 const REFRESH_INTERVAL_MS = 2500;
@@ -88,7 +97,61 @@ export const renderRoster = (
     uploadButton,
     uploadStatus,
   );
-  section.append(heading, statsCard, card('Import roster CSV', uploadBody));
+
+  const rolloverBody = document.createElement('div');
+  rolloverBody.className = 'flex flex-col gap-3';
+  const rolloverNotice = document.createElement('p');
+  rolloverNotice.className = 'text-sm text-slate-600';
+  rolloverNotice.textContent =
+    'Start a new academic year with a CSV containing only continuing students. Their enrollment status resets; students omitted from the file cannot enroll in the new tree.';
+  const rolloverInput = document.createElement('input');
+  rolloverInput.type = 'file';
+  rolloverInput.accept = '.csv,text/csv';
+  rolloverInput.className = 'block w-full max-w-xs text-sm text-slate-600';
+  const rolloverSelected = document.createElement('p');
+  rolloverSelected.className = 'text-sm text-slate-600';
+  rolloverSelected.textContent = 'No continuing-student CSV selected.';
+  const rolloverStatus = document.createElement('div');
+  rolloverStatus.setAttribute('aria-live', 'polite');
+  let rolloverFile: File | null = null;
+  let rollingOver = false;
+  const rolloverButton = button({
+    label: 'Start new academic year',
+    disabled: true,
+    onClick: () => {
+      void startRollover();
+    },
+  });
+  rolloverInput.addEventListener('change', () => {
+    const candidate = rolloverInput.files?.[0];
+    if (candidate === undefined) {
+      return;
+    }
+    if (!candidate.name.toLowerCase().endsWith('.csv')) {
+      rolloverFile = null;
+      rolloverSelected.textContent = 'Choose a file with the .csv extension.';
+      rolloverButton.disabled = true;
+      return;
+    }
+    rolloverFile = candidate;
+    rolloverSelected.textContent = `Selected: ${candidate.name}`;
+    rolloverButton.disabled = false;
+    rolloverStatus.replaceChildren();
+  });
+  rolloverBody.append(
+    rolloverNotice,
+    rolloverInput,
+    rolloverSelected,
+    rolloverButton,
+    rolloverStatus,
+  );
+
+  section.append(
+    heading,
+    statsCard,
+    card('Import roster CSV', uploadBody),
+    card('Academic-year rollover', rolloverBody),
+  );
   outlet.replaceChildren(section);
 
   let file: File | null = null;
@@ -171,6 +234,61 @@ export const renderRoster = (
       uploading = false;
       uploadButton.disabled = file === null;
       uploadButton.textContent = 'Upload roster';
+    }
+  }
+
+  async function startRollover(): Promise<void> {
+    if (rolloverFile === null || rollingOver) {
+      return;
+    }
+    if (
+      !window.confirm(
+        'Start a new academic year? The current enrollment tree will be replaced. Only students listed in this CSV will be eligible to re-enroll.',
+      )
+    ) {
+      return;
+    }
+    rollingOver = true;
+    rolloverButton.disabled = true;
+    rolloverButton.textContent = 'Starting new academic year…';
+    rolloverStatus.replaceChildren();
+    try {
+      const response = await fetch(
+        `/api/university/${encodeURIComponent(activeUniversityId)}/roster/rollover`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${session.token}`,
+            'content-type': 'text/csv',
+          },
+          body: await rolloverFile.text(),
+        },
+      );
+      const result = (await response.json()) as RolloverResult;
+      if (!response.ok) {
+        renderRolloverResult(rolloverStatus, result);
+        return;
+      }
+      const message = document.createElement('p');
+      message.className = 'text-sm text-slate-700';
+      const accepted = result.accepted ?? 0;
+      message.textContent =
+        `Academic year ${result.epoch ?? ''} started. ${accepted} continuing ${accepted === 1 ? 'student can' : 'students can'} re-enroll.`;
+      rolloverStatus.replaceChildren(message);
+      rolloverFile = null;
+      rolloverInput.value = '';
+      rolloverSelected.textContent = 'No continuing-student CSV selected.';
+      await refreshStats();
+    } catch (error) {
+      rolloverStatus.replaceChildren(
+        errorMessage(
+          error instanceof Error ? error.message : 'Academic-year rollover failed.',
+        ),
+      );
+    } finally {
+      rollingOver = false;
+      rolloverButton.disabled = rolloverFile === null;
+      rolloverButton.textContent = 'Start new academic year';
     }
   }
 
@@ -284,6 +402,36 @@ const renderImportResult = (
     const list = document.createElement('ul');
     list.className = 'list-disc pl-5 text-sm text-danger';
     for (const issue of result.errors) {
+      const item = document.createElement('li');
+      item.textContent = `Row ${issue.row}: ${issue.reason}`;
+      list.append(item);
+    }
+    content.push(list);
+  }
+  outlet.replaceChildren(...content);
+};
+
+const renderRolloverResult = (
+  outlet: HTMLElement,
+  result: RolloverResult,
+): void => {
+  const summary = document.createElement('p');
+  summary.className = 'text-sm text-danger';
+  if (result.error !== undefined && result.errors === undefined) {
+    summary.textContent = `Rollover stopped: ${result.error}`;
+    outlet.replaceChildren(summary);
+    return;
+  }
+  const accepted = result.accepted ?? 0;
+  const rejected = result.rejected ?? 0;
+  summary.textContent =
+    `Rollover stopped: ${accepted} continuing ${accepted === 1 ? 'student was' : 'students were'} valid and ${rejected} ${rejected === 1 ? 'row was' : 'rows were'} rejected. Correct every row before trying again.`;
+  const content: Node[] = [summary];
+  const errors = result.errors ?? [];
+  if (errors.length > 0) {
+    const list = document.createElement('ul');
+    list.className = 'list-disc pl-5 text-sm text-danger';
+    for (const issue of errors) {
       const item = document.createElement('li');
       item.textContent = `Row ${issue.row}: ${issue.reason}`;
       list.append(item);

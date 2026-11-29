@@ -51,6 +51,7 @@ export interface EnrollmentLedger {
 }
 
 export interface ComplaintLedger {
+  startNewEpoch?(universityId: string): Promise<{ epoch: number; root: string }>;
   verifyMembershipMock(proof: MembershipProof): Promise<boolean>;
   fileComplaint(input: FileComplaintInput): Promise<FileComplaintResult>;
   supportComplaint(

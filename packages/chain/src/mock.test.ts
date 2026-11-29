@@ -27,20 +27,33 @@ const newDb = (): { db: Database.Database; dir: string } => {
       community_key_wrapped_for_ugc TEXT,
       status TEXT NOT NULL DEFAULT 'active'
     );
+    CREATE TABLE ml_epochs (
+      university_id TEXT NOT NULL,
+      epoch INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      grace_until TEXT,
+      is_current INTEGER NOT NULL DEFAULT 1,
+      PRIMARY KEY (university_id, epoch),
+      FOREIGN KEY (university_id) REFERENCES universities (id)
+    );
+    CREATE UNIQUE INDEX ml_epochs_one_current
+      ON ml_epochs (university_id) WHERE is_current = 1;
     CREATE TABLE ml_leaves (
       university_id TEXT NOT NULL,
+      epoch INTEGER NOT NULL,
       leaf_index INTEGER NOT NULL,
       commitment TEXT NOT NULL,
-      PRIMARY KEY (university_id, leaf_index),
-      UNIQUE (university_id, commitment),
-      FOREIGN KEY (university_id) REFERENCES universities (id)
+      PRIMARY KEY (university_id, epoch, leaf_index),
+      UNIQUE (university_id, epoch, commitment),
+      FOREIGN KEY (university_id, epoch) REFERENCES ml_epochs (university_id, epoch)
     );
     CREATE TABLE ml_roots (
       university_id TEXT NOT NULL,
+      epoch INTEGER NOT NULL,
       root TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      PRIMARY KEY (university_id, root),
-      FOREIGN KEY (university_id) REFERENCES universities (id)
+      PRIMARY KEY (university_id, epoch, root),
+      FOREIGN KEY (university_id, epoch) REFERENCES ml_epochs (university_id, epoch)
     );
     CREATE TABLE ml_nullifiers (
       kind TEXT NOT NULL,
@@ -225,6 +238,87 @@ describe('MockLedger (M037)', () => {
     expect(roots.currentRoot).toBe(r2.root);
     expect(roots.roots).toContain(r1.root);
     expect(roots.roots).toContain(r2.root);
+
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('starts a fresh academic-year epoch and expires graduate proofs after the rollover grace period', async () => {
+    const { db, dir } = newDb();
+    db.prepare(
+      `INSERT INTO universities (id, name, domain, enrollment_ceiling) VALUES (?, ?, ?, ?)`,
+    ).run('uni-1', 'Test University', 'test.ac.lk', 10);
+    const ledger = new MockLedger(db);
+    const continuingSecret = randomBytes(32);
+    const graduatingSecret = randomBytes(32);
+    const continuingCommitment = Buffer.from(
+      await hash(DOMAIN_TAG_COMMITMENT, continuingSecret),
+    ).toString('hex');
+    const graduatingCommitment = Buffer.from(
+      await hash(DOMAIN_TAG_COMMITMENT, graduatingSecret),
+    ).toString('hex');
+    await ledger.enrollCommitment({
+      universityId: 'uni-1',
+      commitment: continuingCommitment,
+    });
+    await ledger.enrollCommitment({
+      universityId: 'uni-1',
+      commitment: graduatingCommitment,
+    });
+
+    const oldLeaves = (await ledger.getLeaves({ universityId: 'uni-1' }))
+      .commitments;
+    const continuingProof = await proveMembershipMock(
+      continuingSecret,
+      oldLeaves,
+      0,
+      'support|continuing-before-rollover',
+    );
+    const graduatingProof = await proveMembershipMock(
+      graduatingSecret,
+      oldLeaves,
+      1,
+      'support|graduate-before-rollover',
+    );
+    continuingProof.universityId = 'uni-1';
+    graduatingProof.universityId = 'uni-1';
+
+    const rollover = await ledger.startNewEpoch('uni-1');
+    expect(rollover.epoch).toBe(2);
+    expect((await ledger.getLeaves({ universityId: 'uni-1' })).commitments).toEqual(
+      [],
+    );
+    expect((await ledger.getRoots({ universityId: 'uni-1' })).currentRoot).toBe(
+      rollover.root,
+    );
+    expect(await ledger.verifyMembershipMock(continuingProof)).toBe(true);
+    expect(await ledger.verifyMembershipMock(graduatingProof)).toBe(true);
+
+    // Only continuing students reinsert the same commitment into the new tree.
+    const receipt = await ledger.enrollCommitment({
+      universityId: 'uni-1',
+      commitment: continuingCommitment,
+    });
+    expect(receipt.leafIndex).toBe(0);
+    const newLeaves = (await ledger.getLeaves({ universityId: 'uni-1' }))
+      .commitments;
+    expect(newLeaves).toEqual([continuingCommitment]);
+    const newProof = await proveMembershipMock(
+      continuingSecret,
+      newLeaves,
+      0,
+      'support|continuing-after-rollover',
+    );
+    newProof.universityId = 'uni-1';
+    expect(await ledger.verifyMembershipMock(newProof)).toBe(true);
+
+    db.prepare(
+      'UPDATE ml_epochs SET grace_until = ? WHERE university_id = ? AND epoch = 1',
+    ).run(new Date(Date.now() - 1000).toISOString(), 'uni-1');
+    expect(await ledger.verifyMembershipMock(graduatingProof)).toBe(false);
+    expect((await ledger.getRoots({ universityId: 'uni-1' })).roots).not.toContain(
+      graduatingProof.root,
+    );
 
     db.close();
     rmSync(dir, { recursive: true, force: true });

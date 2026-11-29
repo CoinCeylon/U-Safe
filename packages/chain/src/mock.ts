@@ -134,6 +134,10 @@ export class MockLedger implements LedgerAdapter {
     if (university === null) {
       throw new Error(`unknown university: ${input.universityId}`);
     }
+    const epoch = this.currentEpochNumber(input.universityId);
+    if (epoch === null) {
+      throw new Error(`unknown university: ${input.universityId}`);
+    }
 
     const commitmentBytes = Buffer.from(input.commitment, 'hex');
     if (commitmentBytes.length !== 32) {
@@ -161,10 +165,10 @@ export class MockLedger implements LedgerAdapter {
     const now = new Date().toISOString();
 
     const insertLeaf = this.db.prepare(
-      `INSERT INTO ml_leaves (university_id, leaf_index, commitment) VALUES (?, ?, ?)`,
+      `INSERT INTO ml_leaves (university_id, epoch, leaf_index, commitment) VALUES (?, ?, ?, ?)`,
     );
     const insertRoot = this.db.prepare(
-      `INSERT INTO ml_roots (university_id, root, created_at) VALUES (?, ?, ?)`,
+      `INSERT INTO ml_roots (university_id, epoch, root, created_at) VALUES (?, ?, ?, ?)`,
     );
 
     return {
@@ -176,6 +180,9 @@ export class MockLedger implements LedgerAdapter {
       commit: () => {
         // Re-check under the caller's transaction: another request may have
         // enrolled between prepareEnrollment and commit.
+        if (this.currentEpochNumber(input.universityId) !== epoch) {
+          throw new Error('enrollment epoch changed, please retry');
+        }
         const current = this.getLeavesInternal(input.universityId);
         if (current.includes(input.commitment)) {
           throw new Error('duplicate commitment');
@@ -183,8 +190,8 @@ export class MockLedger implements LedgerAdapter {
         if (current.length !== leafIndex) {
           throw new Error('enrollment state changed, please retry');
         }
-        insertLeaf.run(input.universityId, leafIndex, input.commitment);
-        insertRoot.run(input.universityId, toHex(root), now);
+        insertLeaf.run(input.universityId, epoch, leafIndex, input.commitment);
+        insertRoot.run(input.universityId, epoch, toHex(root), now);
         this.trees.delete(input.universityId);
       },
     };
@@ -199,19 +206,63 @@ export class MockLedger implements LedgerAdapter {
     return prepared.receipt;
   }
 
+  /**
+   * Starts an empty tree epoch and gives every root in the previous epoch a
+   * fresh 14-day verification window. Leaves and nullifiers stay in their
+   * original epochs; continuing students insert the same commitment anew.
+   */
+  async startNewEpoch(
+    universityId: string,
+  ): Promise<{ epoch: number; root: string }> {
+    if (this.getUniversity(universityId) === null) {
+      throw new Error(`unknown university: ${universityId}`);
+    }
+    const zeroNodes = await this.zeroNodesPromise;
+    const root = toHex(zeroNodes[MERKLE_TREE_DEPTH]!);
+    let nextEpoch = 0;
+    const now = new Date().toISOString();
+    const graceUntil = new Date(
+      Date.now() + ENROLLMENT_GRACE_DAYS * 24 * 60 * 60 * 1000,
+    ).toISOString();
+    const transaction = this.db.transaction(() => {
+      const currentEpoch = this.currentEpochNumber(universityId);
+      if (currentEpoch === null) {
+        throw new Error(`unknown university: ${universityId}`);
+      }
+      nextEpoch = currentEpoch + 1;
+      this.db
+        .prepare(
+          `UPDATE ml_epochs
+           SET is_current = 0, grace_until = ?
+           WHERE university_id = ? AND epoch = ? AND is_current = 1`,
+        )
+        .run(graceUntil, universityId, currentEpoch);
+      this.db
+        .prepare(
+          `INSERT INTO ml_epochs (university_id, epoch, created_at, grace_until, is_current)
+           VALUES (?, ?, ?, NULL, 1)`,
+        )
+        .run(universityId, nextEpoch, now);
+      this.db
+        .prepare(
+          `INSERT INTO ml_roots (university_id, epoch, root, created_at)
+           VALUES (?, ?, ?, ?)`,
+        )
+        .run(universityId, nextEpoch, root, now);
+      this.trees.delete(universityId);
+    });
+    transaction();
+    return { epoch: nextEpoch, root };
+  }
+
   // ------------------------------------------------------------------
   // Get leaves (M037)
   // ------------------------------------------------------------------
 
   getLeaves(input: GetLeavesInput): Promise<GetLeavesResult> {
-    const rows = this.db
-      .prepare(
-        `SELECT commitment FROM ml_leaves
-         WHERE university_id = ?
-         ORDER BY leaf_index ASC`,
-      )
-      .all(input.universityId) as Array<{ commitment: string }>;
-    return Promise.resolve({ commitments: rows.map((row) => row.commitment) });
+    return Promise.resolve({
+      commitments: this.getLeavesInternal(input.universityId),
+    });
   }
 
   // ------------------------------------------------------------------
@@ -219,31 +270,57 @@ export class MockLedger implements LedgerAdapter {
   // ------------------------------------------------------------------
 
   async getRoots(input: GetRootsInput): Promise<GetRootsResult> {
-    const rows = this.db
-      .prepare(
-        `SELECT root, created_at FROM ml_roots
-         WHERE university_id = ?
-         ORDER BY created_at DESC, rowid DESC`,
-      )
-      .all(input.universityId) as Array<{ root: string; created_at: string }>;
-
     const zeroNodes = await this.zeroNodesPromise;
     const zeroRoot = toHex(zeroNodes[MERKLE_TREE_DEPTH]!);
-
-    const currentRoot =
-      rows.length > 0 ? rows[0]!.root : zeroRoot;
+    const currentEpoch = this.currentEpochNumber(input.universityId);
+    if (currentEpoch === null) {
+      return { currentRoot: zeroRoot, roots: [zeroRoot] };
+    }
+    const currentRows = this.db
+      .prepare(
+        `SELECT root FROM ml_roots
+         WHERE university_id = ? AND epoch = ?
+         ORDER BY created_at DESC, rowid DESC`,
+      )
+      .all(input.universityId, currentEpoch) as Array<{ root: string }>;
+    const currentRoot = currentRows[0]?.root ?? zeroRoot;
 
     const cutoff = new Date(
       Date.now() - ENROLLMENT_GRACE_DAYS * 24 * 60 * 60 * 1000,
     ).toISOString();
-    const recentRoots = rows.filter((row) => row.created_at >= cutoff);
+    const rows = this.db
+      .prepare(
+        `SELECT r.root, r.created_at, e.epoch, e.grace_until, e.is_current
+         FROM ml_roots r
+         JOIN ml_epochs e ON e.university_id = r.university_id AND e.epoch = r.epoch
+         WHERE r.university_id = ?
+         ORDER BY e.epoch DESC, r.created_at DESC, r.rowid DESC`,
+      )
+      .all(input.universityId) as Array<{
+      root: string;
+      created_at: string;
+      epoch: number;
+      grace_until: string | null;
+      is_current: number;
+    }>;
+    const now = Date.now();
+    const validRoots = rows.filter((row) => {
+      if (row.epoch === currentEpoch && row.is_current === 1) {
+        return row.root === currentRoot || row.created_at >= cutoff;
+      }
+      return (
+        row.is_current === 0 &&
+        row.grace_until !== null &&
+        Date.parse(row.grace_until) > now
+      );
+    });
 
     // The current root is always valid, even when the university has had no
     // new enrollment for longer than the grace window (M037). Without this,
     // every existing student would be locked out after 14 quiet days.
     const seen = new Set<string>();
     const deduped: string[] = [];
-    for (const root of [currentRoot, ...recentRoots.map((row) => row.root)]) {
+    for (const root of [currentRoot, ...validRoots.map((row) => row.root)]) {
       if (!seen.has(root)) {
         seen.add(root);
         deduped.push(root);
@@ -274,18 +351,41 @@ export class MockLedger implements LedgerAdapter {
     // relevant kind against ml_nullifiers themselves.
     const usedNullifiers = new Set<string>();
 
-    // Resolve the leaf index from the public leaf list. The client never sends
-    // it (M053); this also binds the commitment to the claimed university.
-    const leaves = this.getLeavesInternal(proof.universityId);
-    let leafIndex = -1;
+    // Resolve the leaf index inside the epoch that owns the claimed root. The
+    // client never sends it (M053), and old roots stay tied to old leaf sets.
+    let data: MockProofData;
     try {
-      const data = JSON.parse(proof.data) as MockProofData;
-      leafIndex = leaves.indexOf(data.commitment);
+      data = JSON.parse(proof.data) as MockProofData;
     } catch {
       return false;
     }
 
-    return verifyMembershipMock(proof, { roots, usedNullifiers, leafIndex });
+    if (typeof data.commitment !== 'string') {
+      return false;
+    }
+    const now = new Date().toISOString();
+    const epochs = this.db
+      .prepare(
+        `SELECT DISTINCT e.epoch
+         FROM ml_roots r
+         JOIN ml_epochs e ON e.university_id = r.university_id AND e.epoch = r.epoch
+         WHERE r.university_id = ? AND r.root = ?
+           AND (e.is_current = 1 OR e.grace_until > ?)
+         ORDER BY e.epoch DESC`,
+      )
+      .all(proof.universityId, proof.root, now) as Array<{ epoch: number }>;
+
+    for (const { epoch } of epochs) {
+      const leaves = this.getLeavesForEpoch(proof.universityId, epoch);
+      const leafIndex = leaves.indexOf(data.commitment);
+      if (
+        leafIndex >= 0 &&
+        (await verifyMembershipMock(proof, { roots, usedNullifiers, leafIndex }))
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // ------------------------------------------------------------------
@@ -913,15 +1013,46 @@ export class MockLedger implements LedgerAdapter {
     return { id: row.id, enrollmentCeiling: Number(row.enrollment_ceiling) };
   }
 
-  private getLeavesInternal(universityId: string): string[] {
+  private currentEpochNumber(universityId: string): number | null {
+    if (this.getUniversity(universityId) === null) {
+      return null;
+    }
+    const current = this.db
+      .prepare(
+        'SELECT epoch FROM ml_epochs WHERE university_id = ? AND is_current = 1',
+      )
+      .get(universityId) as { epoch: number } | undefined;
+    if (current !== undefined) {
+      return Number(current.epoch);
+    }
+
+    const latest = this.db
+      .prepare('SELECT MAX(epoch) AS epoch FROM ml_epochs WHERE university_id = ?')
+      .get(universityId) as { epoch: number | null };
+    const epoch = (latest.epoch ?? 0) + 1;
+    this.db
+      .prepare(
+        `INSERT INTO ml_epochs (university_id, epoch, created_at, grace_until, is_current)
+         VALUES (?, ?, ?, NULL, 1)`,
+      )
+      .run(universityId, epoch, new Date().toISOString());
+    return epoch;
+  }
+
+  private getLeavesForEpoch(universityId: string, epoch: number): string[] {
     const rows = this.db
       .prepare(
         `SELECT commitment FROM ml_leaves
-         WHERE university_id = ?
+         WHERE university_id = ? AND epoch = ?
          ORDER BY leaf_index ASC`,
       )
-      .all(universityId) as Array<{ commitment: string }>;
+      .all(universityId, epoch) as Array<{ commitment: string }>;
     return rows.map((row) => row.commitment);
+  }
+
+  private getLeavesInternal(universityId: string): string[] {
+    const epoch = this.currentEpochNumber(universityId);
+    return epoch === null ? [] : this.getLeavesForEpoch(universityId, epoch);
   }
 }
 

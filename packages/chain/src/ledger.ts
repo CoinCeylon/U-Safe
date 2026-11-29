@@ -51,6 +51,12 @@ export class LedgerAuthorizationError extends Error {
  */
 export interface LedgerAdapter {
   /**
+   * Starts a fresh enrollment tree for the next academic year. Roots from the
+   * previous epoch remain valid for the configured grace period.
+   */
+  startNewEpoch(universityId: string): Promise<{ epoch: number; root: string }>;
+
+  /**
    * Registers a student's commitment in the university's enrolled-student Merkle tree.
    *
    * Who may call: the enrollment endpoint (and, on testnet, the registrar authority).

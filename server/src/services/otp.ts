@@ -71,7 +71,9 @@ export class OtpService {
     }
 
     const row = this.db
-      .prepare('SELECT id FROM roster WHERE email_hash = ? AND enrolled_at IS NULL')
+      .prepare(
+        'SELECT id FROM roster WHERE email_hash = ? AND eligible = 1 AND enrolled_at IS NULL',
+      )
       .get(hash) as { id: number } | undefined;
     if (row === undefined) {
       return 'sent';

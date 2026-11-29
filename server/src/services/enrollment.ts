@@ -22,6 +22,7 @@ interface CountRow {
 
 interface RosterStateRow {
   enrolled_at: string | null;
+  eligible: number;
 }
 
 export class EnrollmentService {
@@ -67,15 +68,19 @@ export class EnrollmentService {
       }
 
       const rosterRow = this.db
-        .prepare('SELECT enrolled_at FROM roster WHERE id = ?')
+        .prepare('SELECT enrolled_at, eligible FROM roster WHERE id = ?')
         .get(details.rosterId) as RosterStateRow | undefined;
-      if (rosterRow === undefined || rosterRow.enrolled_at !== null) {
+      if (
+        rosterRow === undefined ||
+        rosterRow.eligible !== 1 ||
+        rosterRow.enrolled_at !== null
+      ) {
         throw new EnrollmentError('invalid ticket');
       }
 
       const enrolled = this.db
         .prepare(
-          'SELECT COUNT(*) AS count FROM roster WHERE university_id = ? AND enrolled_at IS NOT NULL',
+          'SELECT COUNT(*) AS count FROM roster WHERE university_id = ? AND eligible = 1 AND enrolled_at IS NOT NULL',
         )
         .get(details.universityId) as CountRow;
       if (enrolled.count >= university.enrollment_ceiling) {

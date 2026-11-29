@@ -467,6 +467,68 @@ describe('M025 roster import route', () => {
     });
     expect(forbidden.statusCode).toBe(403);
   });
+
+  it('rolls over to a new epoch using only validated continuing roster entries', async () => {
+    const continuingEmail = 'continuing@one.edu';
+    const graduateEmail = 'graduate@one.edu';
+    const continuingHash = emailHash(config.EMAIL_HASH_SALT, continuingEmail);
+    const graduateHash = emailHash(config.EMAIL_HASH_SALT, graduateEmail);
+    db.prepare('INSERT INTO roster (university_id, email_hash) VALUES (?, ?)')
+      .run('uni-1', continuingHash);
+    db.prepare('INSERT INTO roster (university_id, email_hash) VALUES (?, ?)')
+      .run('uni-1', graduateHash);
+    db.prepare('UPDATE roster SET enrolled_at = ? WHERE email_hash = ?')
+      .run(new Date().toISOString(), continuingHash);
+    db.prepare('UPDATE roster SET enrolled_at = ? WHERE email_hash = ?')
+      .run(new Date().toISOString(), graduateHash);
+
+    const rollover = await app!.inject({
+      method: 'POST',
+      url: '/api/university/uni-1/roster/rollover',
+      headers: {
+        authorization: `Bearer ${registrarToken}`,
+        'content-type': 'text/csv',
+      },
+      payload: `email,index_number\n${continuingEmail},1\n`,
+    });
+    expect(rollover.statusCode).toBe(200);
+    expect(rollover.json()).toMatchObject({ accepted: 1, rejected: 0, epoch: 2 });
+    expect(rollover.body).not.toContain(continuingEmail);
+    expect(rollover.body).not.toContain(continuingHash);
+
+    const rosterRows = db
+      .prepare('SELECT email_hash, eligible, enrolled_at FROM roster ORDER BY id')
+      .all() as Array<{
+      email_hash: string;
+      eligible: number;
+      enrolled_at: string | null;
+    }>;
+    expect(rosterRows).toEqual([
+      { email_hash: continuingHash, eligible: 1, enrolled_at: null },
+      { email_hash: graduateHash, eligible: 0, enrolled_at: null },
+    ]);
+
+    const invalid = await app!.inject({
+      method: 'POST',
+      url: '/api/university/uni-1/roster/rollover',
+      headers: {
+        authorization: `Bearer ${registrarToken}`,
+        'content-type': 'text/csv',
+      },
+      payload: 'email,index_number\nmissing@one.edu,2\n',
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toMatchObject({
+      accepted: 0,
+      rejected: 1,
+      errors: [{ row: 2, reason: 'not in roster' }],
+    });
+    expect(
+      db
+        .prepare('SELECT MAX(epoch) AS epoch FROM ml_epochs WHERE university_id = ?')
+        .get('uni-1'),
+    ).toMatchObject({ epoch: 2 });
+  });
 });
 
 describe('M032 staff authentication', () => {

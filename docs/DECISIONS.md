@@ -487,3 +487,8 @@ fixing agent did not commit anything; all changes are left for human review.
 - Blob size: `MAX_BLOB_SIZE` is 26 MB, one megabyte above the 25 MB plaintext
   evidence limit, so encrypted framing/IV/tag overhead cannot reject a valid
   maximum-size file.
+- M070: rollover CSVs are validated completely against the existing hash-only
+  roster before any epoch changes; one invalid row stops the operation so a
+  typo cannot silently exclude a continuing student. Re-enrollment reuses the
+  existing OTP flow and wallet-derived secret rather than linking a commitment
+  to a roster identity, preserving the no-identity-pairing rule.
