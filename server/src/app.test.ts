@@ -420,6 +420,155 @@ describe('M025 roster import route', () => {
     const errors = bad.json<{ errors: Array<{ row: number }> }>().errors;
     expect(errors.map((entry) => entry.row)).toEqual([3, 4]);
   });
+
+  it('returns aggregate enrollment counts only and scopes them to the staff university', async () => {
+    db.prepare(
+      `INSERT INTO universities (id, name, domain, enrollment_ceiling, status)
+       VALUES ('uni-2', 'University Two', 'two.edu', 50, 'active')`,
+    ).run();
+    db.prepare('INSERT INTO roster (university_id, email_hash) VALUES (?, ?)')
+      .run('uni-1', 'hash-1');
+    db.prepare('INSERT INTO roster (university_id, email_hash) VALUES (?, ?)')
+      .run('uni-1', 'hash-2');
+
+    const response = await app!.inject({
+      method: 'GET',
+      url: '/api/university/uni-1/roster/stats',
+      headers: { authorization: `Bearer ${registrarToken}` },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      rosterCount: 2,
+      enrolledCount: 0,
+      notEnrolledCount: 2,
+      enrollmentCeiling: 500,
+    });
+
+    db.prepare('UPDATE roster SET enrolled_at = ? WHERE email_hash = ?')
+      .run(new Date().toISOString(), 'hash-1');
+    const refreshed = await app!.inject({
+      method: 'GET',
+      url: '/api/university/uni-1/roster/stats',
+      headers: { authorization: `Bearer ${registrarToken}` },
+    });
+    expect(refreshed.json()).toEqual({
+      rosterCount: 2,
+      enrolledCount: 1,
+      notEnrolledCount: 1,
+      enrollmentCeiling: 500,
+    });
+    expect(refreshed.body).not.toContain('hash-1');
+    expect(refreshed.body).not.toContain('email');
+
+    const forbidden = await app!.inject({
+      method: 'GET',
+      url: '/api/university/uni-2/roster/stats',
+      headers: { authorization: `Bearer ${registrarToken}` },
+    });
+    expect(forbidden.statusCode).toBe(403);
+  });
+
+  it('rolls over to a new epoch using only validated continuing roster entries', async () => {
+    const continuingEmail = 'continuing@one.edu';
+    const graduateEmail = 'graduate@one.edu';
+    const continuingHash = emailHash(config.EMAIL_HASH_SALT, continuingEmail);
+    const graduateHash = emailHash(config.EMAIL_HASH_SALT, graduateEmail);
+    db.prepare('INSERT INTO roster (university_id, email_hash) VALUES (?, ?)')
+      .run('uni-1', continuingHash);
+    db.prepare('INSERT INTO roster (university_id, email_hash) VALUES (?, ?)')
+      .run('uni-1', graduateHash);
+    db.prepare('UPDATE roster SET enrolled_at = ? WHERE email_hash = ?')
+      .run(new Date().toISOString(), continuingHash);
+    db.prepare('UPDATE roster SET enrolled_at = ? WHERE email_hash = ?')
+      .run(new Date().toISOString(), graduateHash);
+
+    const rollover = await app!.inject({
+      method: 'POST',
+      url: '/api/university/uni-1/roster/rollover',
+      headers: {
+        authorization: `Bearer ${registrarToken}`,
+        'content-type': 'text/csv',
+      },
+      payload: `email,index_number\n${continuingEmail},1\n`,
+    });
+    expect(rollover.statusCode).toBe(200);
+    expect(rollover.json()).toMatchObject({ accepted: 1, rejected: 0, epoch: 2 });
+    expect(rollover.body).not.toContain(continuingEmail);
+    expect(rollover.body).not.toContain(continuingHash);
+
+    const rosterRows = db
+      .prepare('SELECT email_hash, eligible, enrolled_at FROM roster ORDER BY id')
+      .all() as Array<{
+      email_hash: string;
+      eligible: number;
+      enrolled_at: string | null;
+    }>;
+    expect(rosterRows).toEqual([
+      { email_hash: continuingHash, eligible: 1, enrolled_at: null },
+      { email_hash: graduateHash, eligible: 0, enrolled_at: null },
+    ]);
+
+    const invalid = await app!.inject({
+      method: 'POST',
+      url: '/api/university/uni-1/roster/rollover',
+      headers: {
+        authorization: `Bearer ${registrarToken}`,
+        'content-type': 'text/csv',
+      },
+      payload: 'email,index_number\nmissing@one.edu,2\n',
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toMatchObject({
+      accepted: 0,
+      rejected: 1,
+      errors: [{ row: 2, reason: 'not in roster' }],
+    });
+    expect(
+      db
+        .prepare('SELECT MAX(epoch) AS epoch FROM ml_epochs WHERE university_id = ?')
+        .get('uni-1'),
+      ).toMatchObject({ epoch: 2 });
+  });
+
+  it('allows wallet-loss re-enrollment once per semester without revoking the old leaf', async () => {
+    const email = 'wallet-loss@one.edu';
+    const hash = emailHash(config.EMAIL_HASH_SALT, email);
+    db.prepare(
+      'INSERT INTO roster (university_id, email_hash, enrolled_at) VALUES (?, ?, ?)',
+    ).run('uni-1', hash, new Date().toISOString());
+    const ledger = new MockLedger(db);
+    await ledger.enrollCommitment({
+      universityId: 'uni-1',
+      commitment: 'a'.repeat(64),
+    });
+
+    const request = () =>
+      app!.inject({
+        method: 'POST',
+        url: '/api/university/uni-1/roster/reissue',
+        headers: {
+          authorization: `Bearer ${registrarToken}`,
+          'content-type': 'application/json',
+        },
+        payload: { email },
+      });
+    const first = await request();
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toEqual({ ok: true });
+    expect(first.body).not.toContain(email);
+    expect(
+      db.prepare('SELECT enrolled_at, reissued_at FROM roster WHERE email_hash = ?')
+        .get(hash),
+    ).toMatchObject({ enrolled_at: null });
+    expect(
+      db.prepare('SELECT COUNT(*) AS count FROM ml_leaves WHERE university_id = ?')
+        .get('uni-1'),
+    ).toMatchObject({ count: 1 });
+
+    const second = await request();
+    expect(second.statusCode).toBe(409);
+    expect(second.body).not.toContain(email);
+  });
 });
 
 describe('M032 staff authentication', () => {

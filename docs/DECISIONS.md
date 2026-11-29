@@ -434,6 +434,9 @@ fixing agent did not commit anything; all changes are left for human review.
   current-month check). A proof context such as `file|1999-01|0` is rejected.
   This keeps the browser's period identical to the server's even on a local
   month boundary.
+- M069: registrar counts are served as aggregates only and refreshed by the
+  roster page every 2.5 seconds. This keeps individual enrollment state out of
+  the UI and API; M072 separately uses SSE for complaint notifications.
 - M050/M063: Mesh's `BrowserWallet.getInstalledWallets()` returns both the
   stable CIP-30 `id` and a display `name`; Lace's display name is `Lace`, so
   detection uses `id === 'lace'`. Mesh's `BrowserWallet.signData` signature is
@@ -484,3 +487,21 @@ fixing agent did not commit anything; all changes are left for human review.
 - Blob size: `MAX_BLOB_SIZE` is 26 MB, one megabyte above the 25 MB plaintext
   evidence limit, so encrypted framing/IV/tag overhead cannot reject a valid
   maximum-size file.
+- M070: rollover CSVs are validated completely against the existing hash-only
+  roster before any epoch changes; one invalid row stops the operation so a
+  typo cannot silently exclude a continuing student. Re-enrollment reuses the
+  existing OTP flow and wallet-derived secret rather than linking a commitment
+  to a roster identity, preserving the no-identity-pairing rule.
+- M071: a semester is a UTC calendar half-year (January–June or July–December).
+  Re-issue stores the last timestamp on the hashed roster entry and refuses a
+  second request in that semester. It clears roster eligibility for enrollment
+  only; the previous anonymous leaf is not revoked or linked to the roster.
+- M072: the dashboard consumes the public type/id-only SSE stream, then reloads
+  its staff-scoped complaint list before showing an alert. EventSource handles
+  reconnects; each reconnect also reconciles a fresh snapshot to catch events
+  missed while offline. Sound is optional, session-scoped, and generated with
+  the browser Web Audio API.
+- M073: UGC officers share the existing passphrase-protected `.dev-keys/ugc.json`
+  backup in a separate `usafe-ugc` IndexedDB namespace. Each portal keeps its
+  own sessionStorage key; the UGC key is loaded in memory per tab and must be
+  unlocked again after refresh.

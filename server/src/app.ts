@@ -21,7 +21,13 @@ import {
   isValidWrappedKey,
   wrapForDelivery,
 } from './services/communityKeys.js';
-import { importRoster } from './services/roster.js';
+import {
+  allowRosterReenrollment,
+  findContinuingRoster,
+  getRosterStats,
+  importRoster,
+  RosterReissueError,
+} from './services/roster.js';
 import { createMailer, type Mailer } from './services/mailer.js';
 import { OtpService } from './services/otp.js';
 import { TicketService } from './services/tickets.js';
@@ -290,6 +296,13 @@ export const buildApp = async (
     '/api/university/:id/roster',
     { preHandler: requireStaff(['registrar', 'admin']) },
     (request, reply) => {
+      if (
+        request.staff === undefined ||
+        request.staff.university_id !== request.params.id
+      ) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
       const university = getUniversity(db, request.params.id);
       if (university === null) {
         reply.code(404);
@@ -325,6 +338,134 @@ export const buildApp = async (
       } catch (error) {
         reply.code(400);
         return { error: (error as Error).message };
+      }
+    },
+  );
+
+  // M069: the registrar receives aggregate enrollment counts only. In
+  // particular, no roster row or per-student enrollment state is returned.
+  app.get<{ Params: { id: string } }>(
+    '/api/university/:id/roster/stats',
+    { preHandler: requireStaff(['registrar', 'admin']) },
+    (request, reply) => {
+      if (
+        request.staff === undefined ||
+        request.staff.university_id !== request.params.id
+      ) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
+      const stats = getRosterStats(db, request.params.id);
+      if (stats === null) {
+        reply.code(404);
+        return { error: 'not found' };
+      }
+      return stats;
+    },
+  );
+
+  // M070: start a new tree epoch for only the continuing roster entries. The
+  // input and response never expose stored email hashes or individual status.
+  app.post<{ Params: { id: string } }>(
+    '/api/university/:id/roster/rollover',
+    { preHandler: requireStaff(['registrar', 'admin']) },
+    async (request, reply) => {
+      if (
+        request.staff === undefined ||
+        request.staff.university_id !== request.params.id
+      ) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
+      if (complaints.startNewEpoch === undefined) {
+        reply.code(501);
+        return { error: 'academic-year rollover is not available for this ledger' };
+      }
+
+      const csvText = typeof request.body === 'string' ? request.body : '';
+      let continuing;
+      try {
+        continuing = findContinuingRoster(
+          db,
+          request.params.id,
+          csvText,
+          config.EMAIL_HASH_SALT,
+        );
+      } catch (error) {
+        reply.code(400);
+        return { error: error instanceof Error ? error.message : 'invalid roster' };
+      }
+      if (continuing.errors.length > 0) {
+        reply.code(400);
+        return {
+          accepted: continuing.accepted,
+          rejected: continuing.rejected,
+          errors: continuing.errors,
+        };
+      }
+
+      try {
+        const epoch = await complaints.startNewEpoch(request.params.id);
+        const resetRoster = db.transaction(() => {
+          db.prepare(
+            'UPDATE roster SET eligible = 0, enrolled_at = NULL WHERE university_id = ?',
+          ).run(request.params.id);
+          const setContinuing = db.prepare(
+            'UPDATE roster SET eligible = 1, enrolled_at = NULL WHERE university_id = ? AND id = ?',
+          );
+          for (const rosterId of continuing.rosterIds) {
+            setContinuing.run(request.params.id, rosterId);
+          }
+        });
+        resetRoster();
+        return {
+          accepted: continuing.accepted,
+          rejected: 0,
+          errors: [],
+          epoch: epoch.epoch,
+          root: epoch.root,
+        };
+      } catch (error) {
+        reply.code(400);
+        return {
+          error: error instanceof Error ? error.message : 'rollover failed',
+        };
+      }
+    },
+  );
+
+  // M071: a registrar can clear one enrolled roster entry after wallet loss.
+  // The email is immediately hashed for lookup and is never persisted or
+  // echoed; the old anonymous commitment remains in its current tree epoch.
+  app.post<{ Params: { id: string }; Body: { email?: string } }>(
+    '/api/university/:id/roster/reissue',
+    { preHandler: requireStaff(['registrar', 'admin']) },
+    (request, reply) => {
+      if (
+        request.staff === undefined ||
+        request.staff.university_id !== request.params.id
+      ) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
+      const parsed = z
+        .object({ email: z.string().email() })
+        .safeParse(request.body);
+      if (!parsed.success) {
+        reply.code(400);
+        return { error: 'invalid request' };
+      }
+      try {
+        allowRosterReenrollment(
+          db,
+          request.params.id,
+          parsed.data.email,
+          config.EMAIL_HASH_SALT,
+        );
+        return { ok: true };
+      } catch (error) {
+        reply.code(error instanceof RosterReissueError ? 409 : 400);
+        return { error: 'Could not allow re-enrollment for this roster entry.' };
       }
     },
   );
@@ -1003,7 +1144,7 @@ export const buildApp = async (
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
     });
-    reply.raw.write(': connected\n\n');
+    reply.raw.write('retry: 2500\n: connected\n\n');
 
     const client = {
       write: (chunk: string) => reply.raw.write(chunk),

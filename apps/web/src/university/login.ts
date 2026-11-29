@@ -5,6 +5,7 @@ import { select } from '../ui/select';
 import {
   fetchDevAccounts,
   fetchHealth,
+  clearSession,
   loginWithDevAccount,
   loginWithWallet,
   type DevAccount,
@@ -22,17 +23,23 @@ import { getInstalledWallets, LACE_INSTALL_URL } from '../lib/wallet';
 
 export interface LoginViewOptions {
   onLoggedIn: (session: StaffSession) => void;
+  title?: string;
+  sessionKey?: string;
+  allowedRoles?: readonly string[];
 }
 
 export const createLoginView = ({
   onLoggedIn,
+  title = 'University staff sign-in',
+  sessionKey,
+  allowedRoles,
 }: LoginViewOptions): HTMLElement => {
   const section = document.createElement('section');
   section.className = 'mx-auto flex w-full max-w-sm flex-col gap-4';
 
   const heading = document.createElement('h2');
   heading.className = 'text-xl font-semibold text-slate-900';
-  heading.textContent = 'University staff sign-in';
+  heading.textContent = title;
   const intro = document.createElement('p');
   intro.className = 'text-sm text-slate-600';
   intro.textContent =
@@ -52,7 +59,12 @@ export const createLoginView = ({
     label: 'Connect wallet and sign in',
     onClick: () => {
       walletButton.disabled = true;
-      void runWalletLogin(onLoggedIn, showError).finally(() => {
+      void runWalletLogin(
+        onLoggedIn,
+        showError,
+        sessionKey,
+        allowedRoles,
+      ).finally(() => {
         walletButton.disabled = false;
       });
     },
@@ -71,7 +83,7 @@ export const createLoginView = ({
   const devSection = document.createElement('div');
   devSection.className = 'hidden';
   section.append(devSection);
-  void loadDevSection(devSection, onLoggedIn, showError);
+  void loadDevSection(devSection, onLoggedIn, showError, sessionKey, allowedRoles);
 
   return section;
 };
@@ -79,10 +91,19 @@ export const createLoginView = ({
 const runWalletLogin = async (
   onLoggedIn: (session: StaffSession) => void,
   showError: (message: string) => void,
+  sessionKey?: string,
+  allowedRoles?: readonly string[],
 ): Promise<void> => {
   try {
-    const result = await loginWithWallet();
+    const result = await loginWithWallet('lace', sessionKey);
     if ('session' in result) {
+      if (allowedRoles !== undefined && !allowedRoles.includes(result.session.staff.role)) {
+        if (sessionKey !== undefined) {
+          clearSession(sessionKey);
+        }
+        showError('This account does not have access to this portal.');
+        return;
+      }
       onLoggedIn(result.session);
       return;
     }
@@ -109,6 +130,8 @@ const loadDevSection = async (
   container: HTMLElement,
   onLoggedIn: (session: StaffSession) => void,
   showError: (message: string) => void,
+  sessionKey?: string,
+  allowedRoles?: readonly string[],
 ): Promise<void> => {
   let health: HealthInfo | null = null;
   try {
@@ -123,6 +146,9 @@ const loadDevSection = async (
   let accounts: DevAccount[] = [];
   try {
     accounts = await fetchDevAccounts();
+    if (allowedRoles !== undefined) {
+      accounts = accounts.filter((account) => allowedRoles.includes(account.role));
+    }
   } catch {
     accounts = [];
   }
@@ -143,7 +169,7 @@ const loadDevSection = async (
     label: 'Seeded account',
     options: accounts.map((account) => ({
       value: String(account.id),
-      label: `${account.universityName ?? account.universityId ?? 'University'} — ${account.role}`,
+      label: `${account.displayName ?? account.universityName ?? account.universityId ?? 'Staff'} — ${account.role}`,
     })),
   });
 
@@ -158,7 +184,13 @@ const loadDevSection = async (
         return;
       }
       devButton.disabled = true;
-      void runDevLogin(staffId, onLoggedIn, showError).finally(() => {
+      void runDevLogin(
+        staffId,
+        onLoggedIn,
+        showError,
+        sessionKey,
+        allowedRoles,
+      ).finally(() => {
         devButton.disabled = false;
       });
     },
@@ -175,10 +207,19 @@ const runDevLogin = async (
   staffId: number,
   onLoggedIn: (session: StaffSession) => void,
   showError: (message: string) => void,
+  sessionKey?: string,
+  allowedRoles?: readonly string[],
 ): Promise<void> => {
   try {
-    const result = await loginWithDevAccount(staffId);
+    const result = await loginWithDevAccount(staffId, sessionKey);
     if ('session' in result) {
+      if (allowedRoles !== undefined && !allowedRoles.includes(result.session.staff.role)) {
+        if (sessionKey !== undefined) {
+          clearSession(sessionKey);
+        }
+        showError('This account does not have access to this portal.');
+        return;
+      }
       onLoggedIn(result.session);
       return;
     }

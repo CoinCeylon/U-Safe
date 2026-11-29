@@ -16,6 +16,7 @@ import { renderKeySetup } from './keySetup';
 import { renderCommunityKey } from './communityKey';
 import { renderDashboard } from './dashboard';
 import { renderComplaintDetail } from './complaintDetail';
+import { renderRoster } from './roster';
 import { getLoadedRoleKey } from './staffKeys';
 
 const root = document.querySelector<HTMLDivElement>('#app');
@@ -112,19 +113,6 @@ const guarded = (
     }
     return render(params);
   };
-};
-
-const placeholder = (title: string, note: string): HTMLElement => {
-  const section = document.createElement('section');
-  section.className = 'flex flex-col gap-2';
-  const heading = document.createElement('h2');
-  heading.className = 'text-xl font-semibold text-slate-900';
-  heading.textContent = title;
-  const text = document.createElement('p');
-  text.className = 'text-sm text-slate-600';
-  text.textContent = note;
-  section.append(heading, text);
-  return section;
 };
 
 const homeView = (): HTMLElement => {
@@ -238,9 +226,15 @@ router.register(
 );
 router.register(
   '/roster',
-  guarded('/roster', () =>
-    placeholder('Roster', 'Roster tools arrive in a later milestone.'),
-  ),
+  guarded('/roster', () => {
+    const active = session;
+    if (active === null) {
+      return loginView();
+    }
+    const section = document.createElement('section');
+    void renderRoster(section, active);
+    return section;
+  }),
 );
 router.register('/keys', guarded('/keys', keySetupView));
 router.register(

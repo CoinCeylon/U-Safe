@@ -1138,16 +1138,23 @@ Open:
 http://localhost:5173/ugc/
 ```
 
-### UGC-01 — read-only overview
+### UGC-01 — officer sign-in, key setup and read-only overview
+
+1. Sign in as a seeded UGC officer. The dev dropdown is visible only when
+   `DEV_LOGIN=true`; wallet sign-in accepts the `ugc_officer` role.
+2. Import `.dev-keys/ugc.json` with passphrase `demo`, or unlock its stored
+   backup after a page refresh.
+3. Open the dashboard.
 
 Pass:
 
+- the header shows the officer's display name and `UGC officer` role
+- the dashboard remains key-locked until the shared UGC key is loaded
 - every seeded university is listed
 - each university group shows complaint id, category, status, support count
 - escalated complaints show “Overdue”
 - the mock banner is visible in mock mode
-- `/ugc/#/about` shows the UGC overview placeholder
-- no login is required at M065
+- `/ugc/#/about` shows the UGC overview information
 - no complaint text/evidence is shown here
 
 ### UGC-02 — UGC API
