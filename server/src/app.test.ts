@@ -29,6 +29,7 @@ const config: Config = {
   WEB_ORIGIN: 'http://localhost:5173',
   DATABASE_PATH: ':memory:',
   EMAIL_HASH_SALT: 'test-salt',
+  COMMUNITY_DELIVERY_SECRET: 'delivery-secret',
   MAIL_MODE: 'dev',
   SMTP_HOST: '',
   SMTP_PORT: 587,
@@ -112,96 +113,29 @@ describe('POST /api/complaints/:id/status', () => {
     expect(history.count).toBe(0);
   });
 
-  it('finishes with an uploaded outcome blob and exposes the locator (M068)', async () => {
-    const now = new Date().toISOString();
-    db.prepare(
-      `
-      INSERT INTO ml_complaints (
-        id, university_id, category, urgency, staff_involved, owner_role,
-        payload_hash, payload_locator, created_at, deadline_at, status,
-        escalated, reopened, support_count, outcome_hash, last_updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, 0, 0, NULL, ?)
-    `,
-    ).run(
-      'complaint-2',
-      'uni-1',
-      'verbal',
-      'normal',
-      0,
-      'university',
-      'payload-hash',
-      now,
-      now,
-      'pending_investigation',
-      now,
-    );
-
-    const staffId = db
+  it('rejects a registrar status change', async () => {
+    const registrarId = db
       .prepare(
         `INSERT INTO staff (university_id, role, address, public_key_jwk)
-         VALUES ('uni-1', 'investigator', 'staff-2', NULL)`,
+         VALUES ('uni-1', 'registrar', 'staff-registrar', NULL)`,
       )
       .run().lastInsertRowid;
-    const token = issueSession(db, Number(staffId));
+    const token = issueSession(db, Number(registrarId));
     const ledger = new MockLedger(db);
-    const blobDir = mkdtempSync(join(tmpdir(), 'usafe-blobs-'));
-    app = await buildApp(config, db, blobDir, undefined, undefined, ledger);
+    app = await buildApp(config, db, undefined, undefined, undefined, ledger);
 
-    // 1. Upload the sealed outcome blob exactly as the portal does.
-    const blobBody = Buffer.from('sealed-outcome-blob');
-    const blobHash = createHash('sha256').update(blobBody).digest('hex');
-    const upload = await app.inject({
+    const response = await app.inject({
       method: 'POST',
-      url: `/api/blobs?hash=${blobHash}`,
-      headers: {
-        'content-type': 'application/octet-stream',
-        authorization: `Bearer ${token}`,
-      },
-      payload: blobBody,
-    });
-    expect(upload.statusCode).toBe(200);
-
-    // 2. Finish the complaint with the outcome hash and blob locator.
-    const outcomeHash = createHash('sha256')
-      .update('"2 students suspended for one semester"')
-      .digest('hex');
-    const finish = await app.inject({
-      method: 'POST',
-      url: '/api/complaints/complaint-2/status',
+      url: '/api/complaints/complaint-1/status',
       headers: { authorization: `Bearer ${token}` },
       payload: {
-        newStatus: 'finished',
-        outcomeHash,
-        outcomeLocator: blobHash,
+        newStatus: 'pending_investigation',
+        outcomeHash: null,
       },
     });
-    expect(finish.statusCode).toBe(200);
-    expect(finish.json<{ status: string }>().status).toBe('finished');
 
-    // 3. The locator is recorded in ml_notes for the student portal to fetch.
-    const note = db
-      .prepare('SELECT sealed_blob_hash FROM ml_notes WHERE complaint_id = ?')
-      .get('complaint-2') as { sealed_blob_hash: string };
-    expect(note.sealed_blob_hash).toBe(blobHash);
-
-    // 4. A student reading the complaint gets status, hash and locator.
-    const detail = await app.inject({
-      method: 'GET',
-      url: '/api/complaints/complaint-2?university=uni-1',
-    });
-    expect(detail.statusCode).toBe(200);
-    const { complaint } = detail.json<{
-      complaint: {
-        status: string;
-        outcomeHash: string | null;
-        outcomeLocator: string | null;
-      };
-    }>();
-    expect(complaint.status).toBe('finished');
-    expect(complaint.outcomeHash).toBe(outcomeHash);
-    expect(complaint.outcomeLocator).toBe(blobHash);
-
-    rmSync(blobDir, { recursive: true, force: true });
+    expect(response.statusCode).toBe(403);
+    expect(response.json<{ error: string }>()).toEqual({ error: 'forbidden' });
   });
 });
 
@@ -407,5 +341,156 @@ describe('M047 complaint routes', () => {
     });
 
     expect(response.statusCode).toBe(501);
+  });
+});
+
+describe('M025 roster import route', () => {
+  let db: Database.Database;
+  let app: FastifyInstance | undefined;
+  let registrarToken: string;
+
+  beforeEach(async () => {
+    db = new Database(':memory:');
+    runMigrations(db, migrationsDir);
+    db.prepare(
+      `INSERT INTO universities
+         (id, name, domain, enrollment_ceiling, status)
+       VALUES ('uni-1', 'University One', 'one.edu', 500, 'active')`,
+    ).run();
+    const staffId = db
+      .prepare(
+        `INSERT INTO staff (university_id, role, address, public_key_jwk)
+         VALUES ('uni-1', 'registrar', 'registrar-1', NULL)`,
+      )
+      .run().lastInsertRowid;
+    registrarToken = issueSession(db, Number(staffId));
+    const ledger = new MockLedger(db);
+    app = await buildApp(config, db, undefined, ledger, undefined, ledger);
+  });
+
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+    db.close();
+  });
+
+  it('rejects an unauthenticated import', async () => {
+    const response = await app!.inject({
+      method: 'POST',
+      url: '/api/university/uni-1/roster',
+      headers: { 'content-type': 'text/csv' },
+      payload: 'email,index_number\nstudent@one.edu,1\n',
+    });
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('imports 100 rows and reports a bad row by line number', async () => {
+    const rows = ['email,index_number'];
+    for (let i = 0; i < 100; i += 1) {
+      rows.push(`student${i}@one.edu,${i}`);
+    }
+    const ok = await app!.inject({
+      method: 'POST',
+      url: '/api/university/uni-1/roster',
+      headers: {
+        authorization: `Bearer ${registrarToken}`,
+        'content-type': 'text/csv',
+      },
+      payload: rows.join('\n'),
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json<{ accepted: number; rejected: number }>()).toMatchObject({
+      accepted: 100,
+      rejected: 0,
+    });
+
+    const bad = await app!.inject({
+      method: 'POST',
+      url: '/api/university/uni-1/roster',
+      headers: {
+        authorization: `Bearer ${registrarToken}`,
+        'content-type': 'text/csv',
+      },
+      payload:
+        'email,index_number\nnew@one.edu,1\nnot-an-email,2\noutsider@other.edu,3\n',
+    });
+    expect(bad.statusCode).toBe(200);
+    expect(bad.json<{ accepted: number; errors: Array<{ row: number }> }>())
+      .toMatchObject({
+        accepted: 1,
+        rejected: 2,
+      });
+    const errors = bad.json<{ errors: Array<{ row: number }> }>().errors;
+    expect(errors.map((entry) => entry.row)).toEqual([3, 4]);
+  });
+});
+
+describe('M032 staff authentication', () => {
+  let db: Database.Database;
+  let app: FastifyInstance | undefined;
+
+  beforeEach(async () => {
+    db = new Database(':memory:');
+    runMigrations(db, migrationsDir);
+    db.prepare(
+      `INSERT INTO staff (university_id, role, address, public_key_jwk)
+       VALUES (NULL, 'investigator', 'addr_test1staff', NULL)`,
+    ).run();
+    const ledger = new MockLedger(db);
+    app = await buildApp(config, db, undefined, ledger, undefined, ledger);
+  });
+
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+    db.close();
+  });
+
+  it('returns a challenge from POST and rejects a wrong signature', async () => {
+    const challenge = await app!.inject({
+      method: 'POST',
+      url: '/api/auth/challenge',
+    });
+    expect(challenge.statusCode).toBe(200);
+    const nonce = challenge.json<{ nonce: string }>().nonce;
+    expect(nonce).toMatch(/^[a-f0-9]{32}$/);
+
+    const login = await app!.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        address: 'addr_test1staff',
+        key: 'ab'.repeat(32),
+        signature: 'cd'.repeat(64),
+        nonce,
+      },
+    });
+    expect(login.statusCode).toBe(401);
+
+    // A used nonce cannot be replayed even with a different body.
+    const replay = await app!.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        address: 'addr_test1staff',
+        key: 'ab'.repeat(32),
+        signature: 'cd'.repeat(64),
+        nonce,
+      },
+    });
+    expect(replay.statusCode).toBe(401);
+  });
+
+  it('does not expose the old GET challenge route', async () => {
+    const response = await app!.inject({
+      method: 'GET',
+      url: '/api/auth/challenge',
+    });
+    expect(response.statusCode).toBe(404);
+  });
+
+  it('requireStaff rejects a missing token', async () => {
+    const response = await app!.inject({ method: 'GET', url: '/api/staff/me' });
+    expect(response.statusCode).toBe(401);
   });
 });

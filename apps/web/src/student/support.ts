@@ -15,7 +15,7 @@
 import {
   SubmitQueue,
   commitment,
-  supportNullifier,
+  mockNullifier,
   type MockProofData,
 } from '@usafe/crypto';
 import type { MembershipProof } from '@usafe/shared';
@@ -45,13 +45,14 @@ export async function buildSupportProof(
   credential: CachedCredential,
 ): Promise<MembershipProof> {
   const commitmentBytes = await commitment(secret);
-  const nullifier = await supportNullifier(secret, complaintId);
   const context = `support|${complaintId}`;
+  // The nullifier is bound to the public commitment and context, so the server
+  // can recompute it without ever seeing the student secret (M038).
+  const nullifier = await mockNullifier(commitmentBytes, context);
 
   const data: MockProofData = {
     commitment: bytesToHex(commitmentBytes),
     path: credential.proof,
-    leafIndex: credential.leafIndex,
     context,
   };
 
@@ -92,11 +93,10 @@ export async function postSupport(
 
   if (!response.ok) {
     const message = await readErrorMessage(response);
-    if (
-      response.status === 400 ||
-      response.status === 409 ||
-      message.includes('nullifier already used')
-    ) {
+    // Only a reused support nullifier is a quiet duplicate. Other 400/409
+    // responses (invalid proof, wrong university, malformed context) are real
+    // errors and must reach the student instead of pretending they succeeded.
+    if (message.includes('support nullifier already used')) {
       throw new DuplicateSupportError();
     }
     throw new Error(message || `Could not support complaint (HTTP ${response.status})`);

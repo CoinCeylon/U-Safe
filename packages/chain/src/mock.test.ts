@@ -63,6 +63,7 @@ const newDb = (): { db: Database.Database; dir: string } => {
       reopened INTEGER NOT NULL DEFAULT 0,
       support_count INTEGER NOT NULL DEFAULT 0,
       outcome_hash TEXT,
+      outcome_locator TEXT,
       last_updated_at TEXT NOT NULL,
       FOREIGN KEY (university_id) REFERENCES universities (id)
     );
@@ -74,12 +75,11 @@ const newDb = (): { db: Database.Database; dir: string } => {
       note_hash TEXT,
       FOREIGN KEY (complaint_id) REFERENCES ml_complaints (id)
     );
-    CREATE TABLE ml_notes (
-      complaint_id TEXT NOT NULL,
-      sealed_blob_hash TEXT NOT NULL,
-      at TEXT NOT NULL DEFAULT (datetime('now')),
-      FOREIGN KEY (complaint_id) REFERENCES ml_complaints (id)
+    CREATE TABLE ml_complaint_sequence (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      next_value INTEGER NOT NULL
     );
+    INSERT INTO ml_complaint_sequence (id, next_value) VALUES (1, 1);
   `);
   return { db, dir };
 };
@@ -123,6 +123,7 @@ const verifyProof = async (
     leafIndex,
     Buffer.from(rootHex, 'hex'),
     hashAdapter,
+    20,
   );
 };
 
@@ -218,6 +219,59 @@ describe('MockLedger (M037)', () => {
     expect(roots.currentRoot).toBe(r2.root);
     expect(roots.roots).toContain(r1.root);
     expect(roots.roots).toContain(r2.root);
+
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('keeps the current root valid after the grace window when no new enrollment happens', async () => {
+    const { db, dir } = newDb();
+    db.prepare(
+      `INSERT INTO universities (id, name, domain, enrollment_ceiling) VALUES (?, ?, ?, ?)`,
+    ).run('uni-1', 'Test University', 'test.ac.lk', 10);
+    const ledger = new MockLedger(db);
+
+    const secret = randomBytes(32);
+    const commitmentHex = Buffer.from(
+      await hash(DOMAIN_TAG_COMMITMENT, secret),
+    ).toString('hex');
+    await ledger.enrollCommitment({
+      universityId: 'uni-1',
+      commitment: commitmentHex,
+    });
+
+    // Simulate a university with no new enrollment for 15 days. The current
+    // root is older than the 14-day grace window, but it must stay valid.
+    const old = new Date(
+      Date.now() - 15 * 24 * 60 * 60 * 1000,
+    ).toISOString();
+    db.prepare(
+      'UPDATE ml_roots SET created_at = ? WHERE university_id = ?',
+    ).run(old, 'uni-1');
+
+    const roots = await ledger.getRoots({ universityId: 'uni-1' });
+    expect(roots.roots).toContain(roots.currentRoot);
+
+    const leaves = await ledger.getLeaves({ universityId: 'uni-1' });
+    const yearMonth = new Date().toISOString().slice(0, 7);
+    const proof = await proveMembershipMock(
+      secret,
+      leaves.commitments,
+      0,
+      `file|${yearMonth}|0`,
+    );
+    proof.universityId = 'uni-1';
+
+    const filed = await ledger.fileComplaint({
+      universityId: 'uni-1',
+      category: 'verbal',
+      urgency: 'normal',
+      staffInvolved: false,
+      payloadHash: 'hash-' + randomBytes(16).toString('hex'),
+      payloadLocator: null,
+      proof,
+    });
+    expect(filed.id).toMatch(/^c-/);
 
     db.close();
     rmSync(dir, { recursive: true, force: true });
@@ -323,6 +377,47 @@ describe('MockLedger (M037)', () => {
         proof: badProof,
       }),
     ).rejects.toThrow();
+
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('rejects a filing whose proof context names a different month (M039)', async () => {
+    const { db, dir } = newDb();
+    db.prepare(
+      `INSERT INTO universities (id, name, domain, enrollment_ceiling) VALUES (?, ?, ?, ?)`,
+    ).run('uni-1', 'Test University', 'test.ac.lk', 10);
+    const ledger = new MockLedger(db);
+
+    const secret = randomBytes(32);
+    const commitmentHex = Buffer.from(
+      await hash(DOMAIN_TAG_COMMITMENT, secret),
+    ).toString('hex');
+    await ledger.enrollCommitment({
+      universityId: 'uni-1',
+      commitment: commitmentHex,
+    });
+
+    const leaves = await ledger.getLeaves({ universityId: 'uni-1' });
+    const proof = await proveMembershipMock(
+      secret,
+      leaves.commitments,
+      0,
+      'file|1999-01|0',
+    );
+    proof.universityId = 'uni-1';
+
+    await expect(
+      ledger.fileComplaint({
+        universityId: 'uni-1',
+        category: 'verbal',
+        urgency: 'normal',
+        staffInvolved: false,
+        payloadHash: 'hash-' + randomBytes(16).toString('hex'),
+        payloadLocator: null,
+        proof,
+      }),
+    ).rejects.toThrow('filing context month is not the current month');
 
     db.close();
     rmSync(dir, { recursive: true, force: true });
@@ -849,9 +944,11 @@ describe('MockLedger (M037)', () => {
       proof: supportProof,
     });
     expect(result0.supportCount).toBe(1);
-    expect(publishedEvents).toHaveLength(1);
-    expect(publishedEvents[0]!.type).toBe('complaint.supported');
-    expect(publishedEvents[0]!.id).toBe(complaintId);
+    const supportedEvents = publishedEvents.filter(
+      (event) => event.type === 'complaint.supported',
+    );
+    expect(supportedEvents).toHaveLength(1);
+    expect(supportedEvents[0]!.id).toBe(complaintId);
 
     // Same support nullifier again → rejected.
     await expect(
@@ -967,6 +1064,7 @@ describe('MockLedger (M037)', () => {
       complaintId,
       newStatus: 'finished',
       outcomeHash: 'outcome-hash-123',
+      outcomeLocator: 'outcome-locator-xyz',
       ownerRole: 'university',
     });
     expect(r2.status).toBe('finished');
@@ -985,9 +1083,13 @@ describe('MockLedger (M037)', () => {
 
     // Verify outcome_hash stored
     const row = db
-      .prepare(`SELECT outcome_hash FROM ml_complaints WHERE id = ?`)
-      .get(complaintId) as { outcome_hash: string | null };
+      .prepare(`SELECT outcome_hash, outcome_locator FROM ml_complaints WHERE id = ?`)
+      .get(complaintId) as {
+      outcome_hash: string | null;
+      outcome_locator: string | null;
+    };
     expect(row.outcome_hash).toBe('outcome-hash-123');
+    expect(row.outcome_locator).toBe('outcome-locator-xyz');
 
     db.close();
     rmSync(dir, { recursive: true, force: true });

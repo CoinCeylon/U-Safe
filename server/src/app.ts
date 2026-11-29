@@ -33,10 +33,14 @@ import {
 } from './services/ledger.js';
 import { clientIp } from './services/clientIp.js';
 import { addClient, publish, removeClient } from './services/events.js';
+import {
+  CommunityKeyError,
+  deliverCommunityKey,
+} from './services/communityKey.js';
 import { requireEnrollmentProof } from './hooks/requireEnrollmentProof.js';
 import {
-  createChallenge,
   devLogin,
+  issueChallenge,
   devLoginByStaffId,
   listDevAccounts,
   loginWithSignature,
@@ -70,11 +74,7 @@ const enrollSchema = z.object({
 const complaintStatusSchema = z.object({
   newStatus: z.enum(['not_started', 'pending_investigation', 'finished']),
   outcomeHash: z.string().min(1).nullable().default(null),
-  outcomeLocator: z
-    .string()
-    .regex(/^[0-9a-fA-F]{64}$/)
-    .nullable()
-    .default(null),
+  outcomeLocator: z.string().min(1).nullable().optional(),
 });
 const communityKeySchema = z
   .object({
@@ -179,6 +179,9 @@ export const buildApp = async (
   const app = Fastify({
     logger: {
       level: 'info',
+      // Drop pino's default pid/hostname fields: AGENT.md section 4 allows
+      // only path, status and duration in logs.
+      base: null,
     },
     logController: new LogController({ disableRequestLogging: true }),
     bodyLimit: MAX_BLOB_SIZE,
@@ -242,9 +245,13 @@ export const buildApp = async (
   });
 
   app.addHook('onResponse', (request, reply, done) => {
-    request.log.info(
+    // Only the pathname is logged. Query strings can carry blob hashes and
+    // other identifiers, so they are stripped. `app.log` is used instead of
+    // `request.log` so Fastify does not add a per-request id field
+    // (AGENT.md section 4).
+    app.log.info(
       {
-        path: request.url,
+        path: new URL(request.url, 'http://localhost').pathname,
         statusCode: reply.statusCode,
         durationMs: reply.elapsedTime,
       },
@@ -281,6 +288,7 @@ export const buildApp = async (
 
   app.post<{ Params: { id: string } }>(
     '/api/university/:id/roster',
+    { preHandler: requireStaff(['registrar', 'admin']) },
     (request, reply) => {
       const university = getUniversity(db, request.params.id);
       if (university === null) {
@@ -328,7 +336,7 @@ export const buildApp = async (
 
   app.put<{ Params: { id: string } }>(
     '/api/university/:id/public-key',
-    { preHandler: requireStaff() },
+    { preHandler: requireStaff(['admin']) },
     (request, reply) => {
       const staff = request.staff;
       if (
@@ -603,8 +611,8 @@ export const buildApp = async (
     },
   );
 
-  app.get('/api/auth/challenge', () => {
-    const nonce = createChallenge();
+  app.post('/api/auth/challenge', () => {
+    const nonce = issueChallenge();
     return { nonce, challenge: nonce };
   });
 
@@ -612,8 +620,8 @@ export const buildApp = async (
     address: z.string().min(1),
     signature: z.string().min(1).optional(),
     key: z.string().min(1).optional(),
-    nonce: z.string().optional(),
-    challenge: z.string().optional(),
+    nonce: z.string().min(1).optional(),
+    challenge: z.string().min(1).optional(),
   });
 
   app.post('/api/auth/login', async (request, reply) => {
@@ -622,10 +630,11 @@ export const buildApp = async (
       reply.code(400);
       return { error: 'invalid request' };
     }
-    const token = loginWithSignature(db, {
+    const token = await loginWithSignature(db, {
       address: parsed.data.address,
       signature: parsed.data.signature,
       key: parsed.data.key,
+      nonce: parsed.data.nonce ?? parsed.data.challenge,
     });
     if (token === null) {
       reply.code(401);
@@ -726,7 +735,14 @@ export const buildApp = async (
 
   app.post<{ Params: { id: string } }>(
     '/api/complaints/:id/status',
-    { preHandler: requireStaff() },
+    {
+      preHandler: requireStaff([
+        'investigator',
+        'admin',
+        'ugc',
+        'ugc_officer',
+      ]),
+    },
     async (request, reply) => {
       const parsed = complaintStatusSchema.safeParse(request.body);
       if (!parsed.success) {
@@ -937,6 +953,49 @@ export const buildApp = async (
     },
   );
 
+  // Community key delivery to enrolled students (M060). Only a caller with a
+  // valid membership proof receives the key; the proof is verified and then
+  // discarded, and the key itself is never logged.
+  app.post<{ Params: { id: string } }>(
+    '/api/universities/:id/community-key',
+    { preHandler: enrollmentProof },
+    async (request, reply) => {
+      try {
+        const communityKey = await deliverCommunityKey(
+          db,
+          request.params.id,
+          config.COMMUNITY_DELIVERY_SECRET,
+        );
+        return { communityKey };
+      } catch (error) {
+        if (error instanceof CommunityKeyError) {
+          reply.code(error.statusCode);
+          return { error: error.message };
+        }
+        throw error;
+      }
+    },
+  );
+
+  // The UGC public key is public knowledge: students wrap staff-involved
+  // payload and evidence keys for it (M060), universities wrap community
+  // keys for it (M065).
+  app.get('/api/ugc/public-key', async (_request, reply) => {
+    const publicKeyJwk = getUgcPublicKeyJwk(db);
+    if (publicKeyJwk === null) {
+      reply.code(404);
+      return { error: 'ugc public key not registered' };
+    }
+    // The database stores the JWK as JSON text; clients expect the parsed
+    // object (the university metadata route keeps the text form).
+    try {
+      return { publicKeyJwk: JSON.parse(publicKeyJwk) as JsonWebKey };
+    } catch {
+      reply.code(500);
+      return { error: 'ugc public key is malformed' };
+    }
+  });
+
   app.get('/api/events', (request, reply) => {
     reply.hijack();
     reply.raw.writeHead(200, {
@@ -957,15 +1016,22 @@ export const buildApp = async (
     });
   });
 
-  app.post('/api/events/publish', (request) => {
-    const body = (request.body ?? {}) as { type?: string; id?: string };
-    const event = {
-      type: typeof body.type === 'string' ? body.type : 'test.event',
-      id: typeof body.id === 'string' ? body.id : `evt-${Date.now()}`,
-    };
-    publish(event);
-    return { ok: true, event };
-  });
+  // Dev/test helper for the SSE human test. It is not registered in a
+  // production build or in automated tests (which use NODE_ENV=test).
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    process.env.NODE_ENV !== 'test'
+  ) {
+    app.post('/api/events/publish', (request) => {
+      const body = (request.body ?? {}) as { type?: string; id?: string };
+      const event = {
+        type: typeof body.type === 'string' ? body.type : 'test.event',
+        id: typeof body.id === 'string' ? body.id : `evt-${Date.now()}`,
+      };
+      publish(event);
+      return { ok: true, event };
+    });
+  }
 
   return app;
 };

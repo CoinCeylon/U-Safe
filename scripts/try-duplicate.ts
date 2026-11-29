@@ -8,6 +8,7 @@ import type Database from 'better-sqlite3';
 import { createHash, randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import '../server/src/env.js';
 import { openDatabase } from '../server/src/db/index.js';
 
 export interface TryDuplicateResult {
@@ -162,7 +163,8 @@ const main = async (): Promise<void> => {
   const baseUrl = process.env.BASE_URL ?? 'http://127.0.0.1:3000';
   const universityId = process.env.DEMO_UNIVERSITY_ID ?? 'moratuwa';
   const baseDir = process.env.INIT_CWD ?? process.cwd();
-  const configuredDatabasePath = process.env.DATABASE_PATH;
+  const configuredDatabasePath =
+    process.env.DATABASE_PATH ?? process.env.DB_PATH;
   const databasePath =
     configuredDatabasePath === undefined
       ? resolve(baseDir, 'server/data/usafe.db')

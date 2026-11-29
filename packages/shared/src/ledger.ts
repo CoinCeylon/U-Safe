@@ -199,11 +199,7 @@ export interface UpdateStatusInput {
   complaintId: string;
   newStatus: Status;
   outcomeHash: string | null;
-  /**
-   * Blob locator (SHA-256) of the sealed outcome message. Required in
-   * practice when finishing (M068); optional in the schema so older callers
-   * and tests that finish without a stored blob still pass.
-   */
+  /** Off-chain blob locator for the sealed outcome (M041/M068). */
   outcomeLocator?: string | null;
   ownerRole: 'university' | 'ugc';
 }
