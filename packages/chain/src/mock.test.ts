@@ -75,6 +75,12 @@ const newDb = (): { db: Database.Database; dir: string } => {
       note_hash TEXT,
       FOREIGN KEY (complaint_id) REFERENCES ml_complaints (id)
     );
+    CREATE TABLE ml_notes (
+      complaint_id TEXT NOT NULL,
+      sealed_blob_hash TEXT NOT NULL,
+      at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (complaint_id) REFERENCES ml_complaints (id)
+    );
     CREATE TABLE ml_complaint_sequence (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       next_value INTEGER NOT NULL
@@ -1140,7 +1146,7 @@ describe('MockLedger (M037)', () => {
     // No filing-history row was inserted for this complaint, so the finished
     // entry is the second one.
     expect(history.entries).toHaveLength(2);
-    expect(history.entries[1]!.noteHash).toBe('a'.repeat(64));
+    expect(history.entries[1]!.noteHash).toBeNull();
 
     const record = await ledger.getComplaint({
       viewerRole: 'student',

@@ -79,7 +79,6 @@ type ComplaintRow = {
   reopened: number;
   support_count: number;
   outcome_hash: string | null;
-  outcome_locator: string | null;
   last_updated_at: string;
 };
 
@@ -549,9 +548,7 @@ export class MockLedger implements LedgerAdapter {
     const now = new Date().toISOString();
     const outcomeHash = next === 'finished' ? input.outcomeHash : null;
     const outcomeLocator =
-      next === 'finished'
-        ? (input.outcomeLocator ?? input.outcomeHash)
-        : null;
+      next === 'finished' ? (input.outcomeLocator ?? null) : null;
     const transaction = this.db.transaction(() => {
       this.db
         .prepare(
@@ -563,9 +560,9 @@ export class MockLedger implements LedgerAdapter {
       this.db
         .prepare(
           `INSERT INTO ml_history (complaint_id, status, at, actor_role, note_hash)
-           VALUES (?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, NULL)`,
         )
-        .run(input.complaintId, next, now, input.ownerRole, noteHash);
+        .run(input.complaintId, next, now, input.ownerRole);
       if (outcomeLocator !== null) {
         this.db
           .prepare(
@@ -670,7 +667,7 @@ export class MockLedger implements LedgerAdapter {
     const rows = this.db
       .prepare(
         `SELECT id, university_id, category, urgency, staff_involved, owner_role,
-                payload_hash, created_at, deadline_at, status, escalated, reopened,
+                payload_hash, payload_locator, created_at, deadline_at, status, escalated, reopened,
                 support_count, outcome_hash, outcome_locator, last_updated_at
          FROM ml_complaints
          ${clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''}
@@ -852,7 +849,7 @@ export class MockLedger implements LedgerAdapter {
     return this.db
       .prepare(
         `SELECT id, university_id, category, urgency, staff_involved, owner_role,
-                payload_hash, created_at, deadline_at, status, escalated, reopened,
+                payload_hash, payload_locator, created_at, deadline_at, status, escalated, reopened,
                 support_count, outcome_hash, outcome_locator, last_updated_at
          FROM ml_complaints WHERE id = ?`,
       )
