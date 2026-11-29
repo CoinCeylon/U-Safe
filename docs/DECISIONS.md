@@ -496,3 +496,8 @@ fixing agent did not commit anything; all changes are left for human review.
   Re-issue stores the last timestamp on the hashed roster entry and refuses a
   second request in that semester. It clears roster eligibility for enrollment
   only; the previous anonymous leaf is not revoked or linked to the roster.
+- M072: the dashboard consumes the public type/id-only SSE stream, then reloads
+  its staff-scoped complaint list before showing an alert. EventSource handles
+  reconnects; each reconnect also reconciles a fresh snapshot to catch events
+  missed while offline. Sound is optional, session-scoped, and generated with
+  the browser Web Audio API.

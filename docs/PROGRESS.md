@@ -120,3 +120,4 @@ M064 | fixed | public-key registration is admin-only, and non-admin key setup ex
 M069 | done | registrar CSV import, row-level error reporting, and automatically refreshed aggregate enrollment/ceiling progress without exposing individual enrollment status
 M070 | done | academic-year rollover validates continuing rosters, creates a fresh epoch, resets eligibility, and keeps prior tree roots valid for 14 days
 M071 | done | registrar wallet-loss re-issue hashes the roster lookup email, clears enrollment, and limits each eligible entry to one re-issue per UTC semester
+M072 | done | university dashboard refreshes on SSE events, alerts on new and newly overdue complaints with a badge/toast, supports optional sound, and reconnects with snapshot reconciliation

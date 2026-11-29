@@ -1144,7 +1144,7 @@ export const buildApp = async (
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
     });
-    reply.raw.write(': connected\n\n');
+    reply.raw.write('retry: 2500\n: connected\n\n');
 
     const client = {
       write: (chunk: string) => reply.raw.write(chunk),

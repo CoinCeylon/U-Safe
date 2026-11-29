@@ -1,4 +1,4 @@
-// Complaints dashboard page for university staff (M066).
+// Complaints dashboard page and live alerts for university staff (M066/M072).
 //
 // Loads every complaint of the signed-in university once, then combines
 // filters, sorting and 25-row pagination in the browser (see dashboardView.ts).
@@ -9,7 +9,14 @@ import { badge, statusBadge } from '../ui/badge';
 import { button } from '../ui/button';
 import { select } from '../ui/select';
 import { emptyState } from '../ui/emptyState';
+import { toast } from '../ui/toast';
 import type { StaffSession } from './auth';
+import {
+  dashboardAlertsBetweenSnapshots,
+  dashboardAlertForEvent,
+  type DashboardAlert,
+  type DashboardEvent,
+} from './dashboardAlerts';
 import {
   applyDashboardView,
   formatAge,
@@ -97,6 +104,62 @@ export const renderDashboard = async (
     ['deadline', 'Closest deadline'],
   ]);
 
+  let notificationCount = 0;
+  const notificationBadge = document.createElement('span');
+  notificationBadge.className =
+    'rounded-full bg-danger px-2 py-0.5 text-xs font-semibold text-white';
+  notificationBadge.textContent = '0';
+  notificationBadge.hidden = true;
+  notificationBadge.setAttribute('aria-label', '0 new complaints or overdue cases');
+  const clearNotifications = button({
+    label: 'Clear alerts',
+    variant: 'secondary',
+    disabled: true,
+    onClick: () => {
+      notificationCount = 0;
+      notificationBadge.textContent = '0';
+      notificationBadge.hidden = true;
+      notificationBadge.setAttribute(
+        'aria-label',
+        '0 new complaints or overdue cases',
+      );
+      clearNotifications.disabled = true;
+    },
+  });
+  const soundToggle = document.createElement('input');
+  soundToggle.type = 'checkbox';
+  soundToggle.checked = sessionStorage.getItem('usafe.university.alert-sound') === 'true';
+  soundToggle.setAttribute('aria-label', 'Play sound for new complaint and overdue alerts');
+  soundToggle.addEventListener('change', () => {
+    sessionStorage.setItem(
+      'usafe.university.alert-sound',
+      soundToggle.checked ? 'true' : 'false',
+    );
+  });
+  const soundLabel = document.createElement('label');
+  soundLabel.className = 'flex items-center gap-2 text-sm text-slate-700';
+  const soundText = document.createElement('span');
+  soundText.textContent = 'Sound alerts';
+  soundLabel.append(soundToggle, soundText);
+
+  const liveStatus = document.createElement('p');
+  liveStatus.className = 'text-xs text-slate-500';
+  liveStatus.setAttribute('aria-live', 'polite');
+  liveStatus.textContent = 'Connecting to live updates…';
+  const alertControls = document.createElement('div');
+  alertControls.className =
+    'flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3';
+  const alertTitle = document.createElement('span');
+  alertTitle.className = 'text-sm font-medium text-slate-700';
+  alertTitle.textContent = 'Alerts';
+  alertControls.append(
+    alertTitle,
+    notificationBadge,
+    clearNotifications,
+    soundLabel,
+    liveStatus,
+  );
+
   const controls = document.createElement('div');
   controls.className = 'grid grid-cols-1 gap-2 sm:grid-cols-3 lg:grid-cols-5';
   controls.append(
@@ -113,7 +176,7 @@ export const renderDashboard = async (
   const pager = document.createElement('div');
   pager.className = 'flex items-center justify-between gap-2';
 
-  outlet.append(controls, tableWrap, pager);
+  outlet.append(alertControls, controls, tableWrap, pager);
 
   const rerender = (): void => {
     const view = applyDashboardView(complaints, filters, sort, page);
@@ -156,6 +219,124 @@ export const renderDashboard = async (
   });
 
   rerender();
+
+  const announce = (alert: DashboardAlert): void => {
+    notificationCount += 1;
+    notificationBadge.textContent = String(notificationCount);
+    notificationBadge.hidden = false;
+    notificationBadge.setAttribute(
+      'aria-label',
+      `${notificationCount} new complaint or overdue ${notificationCount === 1 ? 'alert' : 'alerts'}`,
+    );
+    clearNotifications.disabled = false;
+    if (alert === 'new_complaint') {
+      toast('A new complaint arrived.', 'info');
+    } else {
+      toast('A complaint became overdue.', 'danger');
+    }
+    if (soundToggle.checked) {
+      playAlertSound(alert);
+    }
+  };
+
+  // Serialize fetches so the dashboard compares each event with the preceding
+  // snapshot. Events contain only type/id; the scoped complaint API determines
+  // whether the event belongs to this university.
+  let refreshQueue: Promise<void> = Promise.resolve();
+  const queueRefresh = (event?: DashboardEvent): void => {
+    refreshQueue = refreshQueue
+      .then(async () => {
+        const response = await fetch('/api/complaints', {
+          headers: { authorization: `Bearer ${session.token}` },
+        });
+        if (response.status === 401) {
+          throw new Error('Your session expired. Please sign in again.');
+        }
+        if (!response.ok) {
+          throw new Error(`Could not refresh complaints (${response.status}).`);
+        }
+        const payload = (await response.json()) as ListResponse;
+        const next = payload.complaints ?? [];
+        const alerts =
+          event === undefined
+            ? dashboardAlertsBetweenSnapshots(complaints, next)
+            : [dashboardAlertForEvent(event, complaints, next)].filter(
+                (alert): alert is DashboardAlert => alert !== null,
+              );
+        complaints = next;
+        rerender();
+        for (const alert of alerts) {
+          announce(alert);
+        }
+        liveStatus.textContent = 'Live updates connected.';
+      })
+      .catch((error: unknown) => {
+        liveStatus.textContent =
+          error instanceof Error
+            ? `${error.message} Live updates will retry.`
+            : 'Could not refresh complaints. Live updates will retry.';
+      });
+  };
+
+  let eventSource: EventSource | null = null;
+  try {
+    eventSource = new EventSource('/api/events');
+    eventSource.onopen = () => {
+      liveStatus.textContent = 'Live updates connected.';
+      queueRefresh();
+    };
+    eventSource.onerror = () => {
+      // EventSource retries automatically after network errors; keep it open.
+      liveStatus.textContent = 'Live updates disconnected. Reconnecting…';
+    };
+    eventSource.onmessage = (message) => {
+      try {
+        const data = JSON.parse(String(message.data)) as {
+          type?: unknown;
+          id?: unknown;
+        };
+        if (
+          typeof data.type === 'string' &&
+          data.type.startsWith('complaint.') &&
+          typeof data.id === 'string'
+        ) {
+          queueRefresh({ type: data.type, id: data.id });
+        }
+      } catch {
+        // Ignore malformed events; the next valid event or retry refreshes.
+      }
+    };
+  } catch {
+    liveStatus.textContent = 'Live updates are unavailable in this browser.';
+  }
+
+  const cleanupTimer = window.setInterval(() => {
+    if (!outlet.isConnected) {
+      eventSource?.close();
+      window.clearInterval(cleanupTimer);
+    }
+  }, 2000);
+};
+
+const playAlertSound = (alert: DashboardAlert): void => {
+  try {
+    const audio = new window.AudioContext();
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    oscillator.type = 'sine';
+    oscillator.frequency.value = alert === 'overdue' ? 520 : 740;
+    gain.gain.setValueAtTime(0.06, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.18);
+    oscillator.connect(gain);
+    gain.connect(audio.destination);
+    oscillator.onended = () => {
+      void audio.close();
+    };
+    oscillator.start();
+    oscillator.stop(audio.currentTime + 0.18);
+  } catch {
+    // Browser audio is optional; a blocked sound must not block the toast.
+  }
 };
 
 const filterSelect = (
