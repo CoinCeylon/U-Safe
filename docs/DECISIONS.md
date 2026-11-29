@@ -501,3 +501,7 @@ fixing agent did not commit anything; all changes are left for human review.
   reconnects; each reconnect also reconciles a fresh snapshot to catch events
   missed while offline. Sound is optional, session-scoped, and generated with
   the browser Web Audio API.
+- M073: UGC officers share the existing passphrase-protected `.dev-keys/ugc.json`
+  backup in a separate `usafe-ugc` IndexedDB namespace. Each portal keeps its
+  own sessionStorage key; the UGC key is loaded in memory per tab and must be
+  unlocked again after refresh.

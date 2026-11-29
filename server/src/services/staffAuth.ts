@@ -8,6 +8,7 @@ export interface StaffAccount {
   id: number;
   university_id: string | null;
   role: string;
+  display_name: string | null;
   address: string;
   public_key_jwk: string | null;
 }
@@ -37,6 +38,7 @@ const rowToStaff = (row: Record<string, unknown>): StaffAccount => ({
   id: Number(row.id),
   university_id: typeof row.university_id === 'string' ? row.university_id : null,
   role: String(row.role),
+  display_name: typeof row.display_name === 'string' ? row.display_name : null,
   address: String(row.address),
   public_key_jwk: typeof row.public_key_jwk === 'string' ? row.public_key_jwk : null,
 });
@@ -114,7 +116,8 @@ export const verifySession = (
   const tokenHash = hashToken(token);
   const row = db
     .prepare(
-      `SELECT s.role, s.id, s.university_id, s.address, s.public_key_jwk
+      `SELECT s.role, s.id, s.university_id, s.display_name, s.address,
+              s.public_key_jwk
        FROM sessions sess JOIN staff s ON s.id = sess.staff_id
        WHERE sess.token_hash = ? AND sess.expires_at > ?`,
     )
@@ -194,18 +197,20 @@ export interface DevAccount {
   role: string;
   universityId: string | null;
   universityName: string | null;
+  displayName: string | null;
   address: string;
 }
 
 /**
  * Dev-only (DEV_LOGIN=true): list seeded staff accounts for the portal
- * dropdown. Contains no personal data, only id, role, university and the
- * demo wallet address.
+ * dropdown. Contains only the demo display name, id, role, university and
+ * wallet address configured for the staff account.
  */
 export const listDevAccounts = (db: Database.Database): DevAccount[] => {
   const rows = db
     .prepare(
-      `SELECT s.id, s.role, s.university_id, s.address, u.name AS university_name
+      `SELECT s.id, s.role, s.university_id, s.address, s.display_name,
+              u.name AS university_name
        FROM staff s LEFT JOIN universities u ON u.id = s.university_id
        ORDER BY s.university_id IS NULL, s.university_id, s.role, s.id`,
     )
@@ -217,6 +222,8 @@ export const listDevAccounts = (db: Database.Database): DevAccount[] => {
       typeof row.university_id === 'string' ? row.university_id : null,
     universityName:
       typeof row.university_name === 'string' ? row.university_name : null,
+    displayName:
+      typeof row.display_name === 'string' ? row.display_name : null,
     address: String(row.address),
   }));
 };
