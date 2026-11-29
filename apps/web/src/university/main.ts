@@ -1,6 +1,6 @@
 import '../styles/app.css';
 import { createFrame } from '../ui/frame';
-import { createRouter } from '../lib/router';
+import { createRouter, type RouteParams } from '../lib/router';
 import { button } from '../ui/button';
 import { card } from '../ui/card';
 import {
@@ -14,6 +14,8 @@ import { createLoginView } from './login';
 import { canAccess, ruleForPath, rulesForRole } from './roles';
 import { renderKeySetup } from './keySetup';
 import { renderCommunityKey } from './communityKey';
+import { renderDashboard } from './dashboard';
+import { renderComplaintDetail } from './complaintDetail';
 import { getLoadedRoleKey } from './staffKeys';
 
 const root = document.querySelector<HTMLDivElement>('#app');
@@ -98,9 +100,9 @@ const accessDeniedView = (path: string): HTMLElement => {
  */
 const guarded = (
   path: string,
-  render: () => HTMLElement,
-): (() => HTMLElement) => {
-  return () => {
+  render: (params: RouteParams) => HTMLElement,
+): ((params: RouteParams) => HTMLElement) => {
+  return (params) => {
     if (session === null) {
       return loginView();
     }
@@ -108,7 +110,7 @@ const guarded = (
     if (rule === null || !canAccess(session.staff.role, rule.roles)) {
       return accessDeniedView(path);
     }
-    return render();
+    return render(params);
   };
 };
 
@@ -204,10 +206,34 @@ router.register(
     if (getLoadedRoleKey() === null) {
       return keyLockedView();
     }
-    return placeholder(
-      'Complaints',
-      'Complaints dashboard arrives in a later milestone.',
-    );
+    const section = document.createElement('section');
+    section.className = 'flex flex-col gap-3';
+    const active = session;
+    if (active === null) {
+      return loginView();
+    }
+    void renderDashboard(section, active);
+    return section;
+  }),
+);
+router.register(
+  '/complaints/:id',
+  guarded('/complaints', (params) => {
+    // M064: complaint pages are blocked until a private key is loaded.
+    if (getLoadedRoleKey() === null) {
+      return keyLockedView();
+    }
+    const active = session;
+    if (active === null) {
+      return loginView();
+    }
+    const section = document.createElement('section');
+    section.className = 'flex flex-col gap-3';
+    void renderComplaintDetail(section, {
+      session: active,
+      complaintId: params.id ?? '',
+    });
+    return section;
   }),
 );
 router.register(

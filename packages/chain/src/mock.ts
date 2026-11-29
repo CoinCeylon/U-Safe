@@ -70,6 +70,8 @@ type ComplaintRow = {
   staff_involved: number;
   owner_role: string;
   payload_hash: string;
+  payload_locator: string | null;
+  outcome_locator: string | null;
   created_at: string;
   deadline_at: string;
   status: string;
@@ -77,7 +79,6 @@ type ComplaintRow = {
   reopened: number;
   support_count: number;
   outcome_hash: string | null;
-  outcome_locator: string | null;
   last_updated_at: string;
 };
 
@@ -541,14 +542,13 @@ export class MockLedger implements LedgerAdapter {
     }
 
     // 5. Store the status change and append a history row. When finishing,
-    //    the outcome hash is recorded (the outcome text itself is stored
-    //    off-chain as a sealed blob by the portal).
+    //    the outcome hash is recorded and, when the portal uploaded one
+    //    (M068), the sealed outcome blob locator goes into ml_notes; the
+    //    outcome text itself never touches the ledger.
     const now = new Date().toISOString();
     const outcomeHash = next === 'finished' ? input.outcomeHash : null;
     const outcomeLocator =
-      next === 'finished'
-        ? (input.outcomeLocator ?? input.outcomeHash)
-        : null;
+      next === 'finished' ? (input.outcomeLocator ?? null) : null;
     const transaction = this.db.transaction(() => {
       this.db
         .prepare(
@@ -563,6 +563,14 @@ export class MockLedger implements LedgerAdapter {
            VALUES (?, ?, ?, ?, NULL)`,
         )
         .run(input.complaintId, next, now, input.ownerRole);
+      if (outcomeLocator !== null) {
+        this.db
+          .prepare(
+            `INSERT INTO ml_notes (complaint_id, sealed_blob_hash, at)
+             VALUES (?, ?, ?)`,
+          )
+          .run(input.complaintId, outcomeLocator, now);
+      }
     });
     transaction();
 
@@ -659,7 +667,7 @@ export class MockLedger implements LedgerAdapter {
     const rows = this.db
       .prepare(
         `SELECT id, university_id, category, urgency, staff_involved, owner_role,
-                payload_hash, created_at, deadline_at, status, escalated, reopened,
+                payload_hash, payload_locator, created_at, deadline_at, status, escalated, reopened,
                 support_count, outcome_hash, outcome_locator, last_updated_at
          FROM ml_complaints
          ${clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''}
@@ -841,7 +849,7 @@ export class MockLedger implements LedgerAdapter {
     return this.db
       .prepare(
         `SELECT id, university_id, category, urgency, staff_involved, owner_role,
-                payload_hash, created_at, deadline_at, status, escalated, reopened,
+                payload_hash, payload_locator, created_at, deadline_at, status, escalated, reopened,
                 support_count, outcome_hash, outcome_locator, last_updated_at
          FROM ml_complaints WHERE id = ?`,
       )
@@ -857,6 +865,8 @@ export class MockLedger implements LedgerAdapter {
       staffInvolved: row.staff_involved === 1,
       ownerRole: row.owner_role as OwnerRole,
       payloadHash: row.payload_hash,
+      payloadLocator: row.payload_locator,
+      outcomeLocator: row.outcome_locator,
       createdAt: row.created_at,
       deadlineAt: row.deadline_at,
       status: row.status as Status,

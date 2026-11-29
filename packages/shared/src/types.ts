@@ -21,6 +21,19 @@ export interface ComplaintRecord {
   staffInvolved: boolean;
   ownerRole: OwnerRole;
   payloadHash: string;
+  /**
+   * SHA-256 hash of the sealed payload blob document — the locator under
+   * which the sealed payload is fetched from the blob store. Null when no
+   * payload was uploaded (mock-mode records created before the submission
+   * pipeline). Redacted (staff-involved) records never carry this field.
+   */
+  payloadLocator: string | null;
+  /**
+   * Blob locator of the sealed outcome message (latest recorded note).
+   * Present once the complaint was moved to finished with an uploaded
+   * outcome blob; null otherwise.
+   */
+  outcomeLocator: string | null;
   createdAt: string;
   deadlineAt: string;
   status: Status;

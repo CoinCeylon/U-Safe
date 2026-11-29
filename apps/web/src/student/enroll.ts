@@ -98,3 +98,46 @@ export async function saveEnrollment(
   // reloaded portal ask the wallet to re-derive the secret and open the feed.
   rememberUniversity(universityId);
 }
+
+export interface StoredEnrollment {
+  universityId: string;
+  leafIndex: number;
+  /** Raw community key, base64 — delivered at enrollment (M065). */
+  communityKey: string | null;
+}
+
+/**
+ * Reads the encrypted enrolment receipt back. Requires the unlocked student
+ * secret (the store key is derived from it), so a locked portal returns null
+ * instead of throwing.
+ */
+export async function loadEnrollment(): Promise<StoredEnrollment | null> {
+  const secret = getStudentSecret();
+  if (secret === null) {
+    return null;
+  }
+  const store = new SecureStore(secret, new IndexedDbStorage('usafe', 'enrollment'));
+  let raw: string | null;
+  try {
+    raw = await store.get('enrollment');
+  } catch {
+    return null;
+  }
+  if (raw === null) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<StoredEnrollment>;
+    if (typeof parsed.universityId !== 'string') {
+      return null;
+    }
+    return {
+      universityId: parsed.universityId,
+      leafIndex: Number(parsed.leafIndex ?? -1),
+      communityKey:
+        typeof parsed.communityKey === 'string' ? parsed.communityKey : null,
+    };
+  } catch {
+    return null;
+  }
+}

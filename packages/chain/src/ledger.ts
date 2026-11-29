@@ -144,8 +144,9 @@ export interface LedgerAdapter {
    * Returns a single complaint by id, role-filtered.
    *
    * Who may call: the same role rules as `listComplaints`.
-   * Reveals: the complaint record (without evidence locators for students; redacted for
-   * staff-involved records under the university role).
+   * Reveals: the complaint record with the payload locator (a blob hash; the
+   * payload itself is sealed and needs the community key), without evidence
+   * locators; redacted for staff-involved records under the university role.
    */
   getComplaint(input: GetComplaintInput): Promise<GetComplaintResult>;
 
