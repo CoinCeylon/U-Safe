@@ -505,3 +505,32 @@ fixing agent did not commit anything; all changes are left for human review.
   backup in a separate `usafe-ugc` IndexedDB namespace. Each portal keeps its
   own sessionStorage key; the UGC key is loaded in memory per tab and must be
   unlocked again after refresh.
+- M074: mock-mode UGC approval signatures are HMAC-SHA256 values over
+  `ugc-action-v1|actionId|kind|payloadJson|officerId`, keyed with
+  `UGC_ACTION_SECRET` (falling back to `EMAIL_HASH_SALT` when unset). The server
+  creates them on approval; the client never sees the key. This is an
+  interactive stand-in, not a real signature, and M117 replaces it with CIP-30
+  `signData` verification against each officer's registered key hash.
+  Proposing records the proposer's signature as the first approval, so one
+  more distinct officer executes the action (the Human test 7 flow); no single
+  officer can ever execute one. The primary key on `(action_id, officer_id)`
+  makes a repeated approval a no-op. The threshold is
+  `UGC_ACTION_APPROVALS_REQUIRED` (default 2).
+- M074: `register_university` derives a URL-safe university id from the name and
+  appends `-2`, `-3`, … on collision. The approved registrar email stays in the
+  action's `payload_json` as the contact for the new university; it is not
+  paired with any student, commitment or complaint.
+- M075: rejecting a pending UGC action takes one officer and is final; the
+  action executes nothing and later approvals cannot revive it. Approving still
+  needs `UGC_ACTION_APPROVALS_REQUIRED` distinct officers. The rejecting
+  officer's id is kept in the action's `result_json`.
+- M075: suspension is enforced where new state is created:
+  `EnrollmentService.enroll` and `MockLedger.prepareEnrollment` refuse new
+  enrollments, and `MockLedger.fileComplaint` refuses new complaints. The public
+  university list still includes suspended universities with their status;
+  the student onboarding list keeps only active ones.
+- M075: the UGC portal adds `/universities` and `/actions`. They only need an
+  officer session, not the shared UGC decryption key; the key remains required
+  for reading complaint contents on the dashboard.
+
+

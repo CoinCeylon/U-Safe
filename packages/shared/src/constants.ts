@@ -110,6 +110,14 @@ export const ENROLLMENT_GRACE_DAYS = readPositiveInt(
 
 export const SUPPORT_ALERT_THRESHOLD = readPositiveInt('SUPPORT_ALERT_THRESHOLD', 10);
 
+// UGC actions (university registration, suspension, ceiling changes) execute
+// only after this many distinct officers approve. The roadmap fixes this at
+// 2 of 3 officers.
+export const UGC_ACTION_APPROVALS_REQUIRED = readPositiveInt(
+  'UGC_ACTION_APPROVALS_REQUIRED',
+  2,
+);
+
 export const MIN_GROUP_SIZE = readPositiveInt('MIN_GROUP_SIZE', 5);
 
 // ---------------------------------------------------------------------------
