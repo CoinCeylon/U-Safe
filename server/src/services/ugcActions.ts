@@ -318,6 +318,7 @@ export const proposeUgcAction = (
     kind: UgcActionKind;
     payload: unknown;
     officer: StaffAccount;
+    signatureSecret: string;
     now?: Date;
   },
 ): UgcAction => {
@@ -342,18 +343,33 @@ export const proposeUgcAction = (
   }
 
   const id = randomBytes(12).toString('hex');
+  const payloadJson = JSON.stringify(payload);
   const createdAt = (input.now ?? new Date()).toISOString();
-  db.prepare(
-    `INSERT INTO ugc_actions
-       (id, kind, payload_json, status, proposed_by, created_at)
-     VALUES (?, ?, ?, 'pending', ?, ?)`,
-  ).run(
-    id,
-    input.kind,
-    JSON.stringify(payload),
-    input.officer.id,
-    createdAt,
-  );
+  // Proposing is the proposer's signature: the action starts with one of the
+  // required distinct approvals, so one more officer can execute it. This is
+  // the Human test 7 flow (officer 1 proposes, officer 2 approves) and still
+  // means no single officer can register or suspend a university alone.
+  const transaction = db.transaction((): void => {
+    db.prepare(
+      `INSERT INTO ugc_actions
+         (id, kind, payload_json, status, proposed_by, created_at)
+       VALUES (?, ?, ?, 'pending', ?, ?)`,
+    ).run(id, input.kind, payloadJson, input.officer.id, createdAt);
+    db.prepare(
+      `INSERT INTO ugc_approvals (action_id, officer_id, signature, signed_at)
+       VALUES (?, ?, ?, ?)`,
+    ).run(
+      id,
+      input.officer.id,
+      mockApprovalSignature(
+        input.signatureSecret,
+        { id, kind: input.kind, payloadJson },
+        input.officer.id,
+      ),
+      createdAt,
+    );
+  });
+  transaction();
 
   const action = getUgcAction(db, id);
   if (action === null) {
@@ -451,3 +467,48 @@ export const approveUgcAction = (
   }
   return action;
 };
+
+/**
+ * Any UGC officer may reject a pending proposal. A rejection is final and does
+ * not need a second signature: approval is the controlled action, while a
+ * rejection only prevents it. The rejecting officer's id is recorded in
+ * `result_json`; no university or ceiling change is executed.
+ */
+export const rejectUgcAction = (
+  db: Database.Database,
+  input: {
+    actionId: string;
+    officer: StaffAccount;
+    now?: Date;
+  },
+): UgcAction => {
+  const now = input.now ?? new Date();
+  const transaction = db.transaction((): void => {
+    const row = db
+      .prepare('SELECT status FROM ugc_actions WHERE id = ?')
+      .get(input.actionId) as { status: string } | undefined;
+    if (row === undefined) {
+      throw new UgcActionError('not_found', 'action not found');
+    }
+    if (row.status !== 'pending') {
+      return;
+    }
+    db.prepare(
+      `UPDATE ugc_actions
+       SET status = 'rejected', decided_at = ?, result_json = ?
+       WHERE id = ? AND status = 'pending'`,
+    ).run(
+      now.toISOString(),
+      JSON.stringify({ rejectedBy: input.officer.id }),
+      input.actionId,
+    );
+  });
+  transaction();
+
+  const action = getUgcAction(db, input.actionId);
+  if (action === null) {
+    throw new UgcActionError('not_found', 'action not found');
+  }
+  return action;
+};
+

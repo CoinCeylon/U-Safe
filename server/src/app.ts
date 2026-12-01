@@ -73,6 +73,7 @@ import {
   approveUgcAction,
   listUgcActions,
   proposeUgcAction,
+  rejectUgcAction,
 } from './services/ugcActions.js';
 
 const otpRequestSchema = z.object({ email: z.string().email() });
@@ -904,6 +905,7 @@ export const buildApp = async (
           kind: parsed.data.kind,
           payload: parsed.data.payload,
           officer: staff,
+          signatureSecret: ugcActionSecret,
         });
         reply.code(201);
         return action;
@@ -927,6 +929,26 @@ export const buildApp = async (
           actionId: request.params.id,
           officer: staff,
           signatureSecret: ugcActionSecret,
+        });
+      } catch (error) {
+        return ugcActionErrorReply(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/ugc/actions/:id/reject',
+    { preHandler: requireUgcOfficer },
+    (request, reply) => {
+      const staff = request.staff;
+      if (staff === undefined || staff.university_id !== null) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
+      try {
+        return rejectUgcAction(db, {
+          actionId: request.params.id,
+          officer: staff,
         });
       } catch (error) {
         return ugcActionErrorReply(reply, error);

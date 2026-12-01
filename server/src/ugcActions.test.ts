@@ -122,7 +122,16 @@ describe('UGC multi-signature actions (M074)', () => {
     );
     expect(created.statusCode).toBe(201);
     expect(created.action.status).toBe('pending');
-    expect(created.action.approvals).toEqual([]);
+    expect(created.action.approvals).toHaveLength(1);
+    expect(created.action.approvals[0]?.officerId).toBe(
+      Number(
+        (
+          db
+            .prepare('SELECT id FROM staff WHERE address = ?')
+            .get('ugc-officer-1') as { id: number }
+        ).id,
+      ),
+    );
 
     const first = await approve(created.action.id, officerTokens[0]!);
     expect(first.statusCode).toBe(200);
@@ -222,6 +231,46 @@ describe('UGC multi-signature actions (M074)', () => {
         .prepare('SELECT enrollment_ceiling FROM universities WHERE id = ?')
         .get('uni-1'),
     ).toEqual({ enrollment_ceiling: 500 });
+  });
+
+  it('rejects a pending action with one officer and never executes it', async () => {
+    const created = await propose(
+      { kind: 'suspend_university', payload: { universityId: 'uni-1' } },
+      officerTokens[0]!,
+    );
+    expect(created.statusCode).toBe(201);
+
+    const rejected = await app!.inject({
+      method: 'POST',
+      url: `/api/ugc/actions/${created.action.id}/reject`,
+      headers: { authorization: `Bearer ${officerTokens[1]!}` },
+    });
+    expect(rejected.statusCode).toBe(200);
+    expect(rejected.json<CreatedAction>()).toMatchObject({
+      status: 'rejected',
+      approvals: [{}],
+    });
+
+    const officerTwoId = Number(
+      (
+        db
+          .prepare('SELECT id FROM staff WHERE address = ?')
+          .get('ugc-officer-2') as { id: number }
+      ).id,
+    );
+    expect(rejected.json<CreatedAction>().result).toEqual({
+      rejectedBy: officerTwoId,
+    });
+
+    // A later approval cannot revive a rejected action.
+    const late = await approve(created.action.id, officerTokens[2]!);
+    expect(late.action.status).toBe('rejected');
+    expect(late.action.approvals).toHaveLength(1);
+    expect(
+      db
+        .prepare('SELECT status FROM universities WHERE id = ?')
+        .get('uni-1'),
+    ).toEqual({ status: 'active' });
   });
 
   it('rejects non-officers, invalid proposals and unknown actions', async () => {

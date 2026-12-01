@@ -134,6 +134,10 @@ export class MockLedger implements LedgerAdapter {
     if (university === null) {
       throw new Error(`unknown university: ${input.universityId}`);
     }
+    // M075: a suspended university cannot accept new enrollments.
+    if (university.status !== 'active') {
+      throw new Error('university is suspended');
+    }
     const epoch = this.currentEpochNumber(input.universityId);
     if (epoch === null) {
       throw new Error(`unknown university: ${input.universityId}`);
@@ -417,6 +421,15 @@ export class MockLedger implements LedgerAdapter {
     const proofValid = await this.verifyMembershipMock(input.proof);
     if (!proofValid) {
       throw new Error('invalid membership proof');
+    }
+
+    // M075: a suspended university cannot accept new complaints.
+    const university = this.getUniversity(input.universityId);
+    if (university === null) {
+      throw new Error('unknown university');
+    }
+    if (university.status !== 'active') {
+      throw new Error('university is suspended');
     }
 
     // 3. Parse the proof data to extract the filing context.
@@ -1001,16 +1014,23 @@ export class MockLedger implements LedgerAdapter {
   private getUniversity(universityId: string): {
     id: string;
     enrollmentCeiling: number;
+    status: string;
   } | null {
     const row = this.db
-      .prepare('SELECT id, enrollment_ceiling FROM universities WHERE id = ?')
+      .prepare(
+        'SELECT id, enrollment_ceiling, status FROM universities WHERE id = ?',
+      )
       .get(universityId) as
-      | { id: string; enrollment_ceiling: number }
+      | { id: string; enrollment_ceiling: number; status: string }
       | undefined;
     if (row === undefined) {
       return null;
     }
-    return { id: row.id, enrollmentCeiling: Number(row.enrollment_ceiling) };
+    return {
+      id: row.id,
+      enrollmentCeiling: Number(row.enrollment_ceiling),
+      status: row.status,
+    };
   }
 
   private currentEpochNumber(universityId: string): number | null {

@@ -66,6 +66,10 @@ export class EnrollmentService {
       if (university === null) {
         throw new EnrollmentError('invalid ticket');
       }
+      // M075: a suspended university cannot accept new enrollments.
+      if (university.status !== 'active') {
+        throw new EnrollmentError('university is suspended');
+      }
 
       const rosterRow = this.db
         .prepare('SELECT enrolled_at, eligible FROM roster WHERE id = ?')

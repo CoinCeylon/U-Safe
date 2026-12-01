@@ -11,6 +11,8 @@ import {
   type StaffSession,
 } from '../university/auth';
 import { renderUgcKeySetup } from './keySetup';
+import { renderUgcActions } from './actions';
+import { renderUgcUniversities } from './universities';
 import { clearLoadedUgcKey, getLoadedUgcKey } from './ugcKeys';
 
 const UGC_SESSION_KEY = 'usafe.ugc.session';
@@ -43,6 +45,8 @@ const buildNavigation = (): void => {
   }
   portalFrame.setNav([
     { label: 'Dashboard', path: '/' },
+    { label: 'Universities', path: '/universities' },
+    { label: 'Actions', path: '/actions' },
     { label: 'Key setup', path: '/keys' },
     { label: 'About', path: '/about' },
   ]);
@@ -99,7 +103,7 @@ const keySetupView = (): HTMLElement => {
 };
 
 const requireOfficer = (
-  render: (section: HTMLElement) => void,
+  render: (section: HTMLElement, officer: StaffSession) => void,
   requireKey: boolean,
 ): HTMLElement => {
   if (session === null) {
@@ -116,7 +120,7 @@ const requireOfficer = (
     return keySetupView();
   }
   const section = document.createElement('section');
-  render(section);
+  render(section, session);
   return section;
 };
 
@@ -128,6 +132,18 @@ router.register('/', () =>
 );
 
 router.register('/keys', () => keySetupView());
+
+router.register('/universities', () =>
+  requireOfficer((section, officer) => {
+    void renderUgcUniversities(section, officer);
+  }, false),
+);
+
+router.register('/actions', () =>
+  requireOfficer((section, officer) => {
+    void renderUgcActions(section, officer);
+  }, false),
+);
 
 router.register('/about', () =>
   requireOfficer((section) => {
