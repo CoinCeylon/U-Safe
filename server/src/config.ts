@@ -16,6 +16,10 @@ const envSchema = z.object({
   // students. Optional so tests and local servers without a demo key set can
   // still start; community key delivery is disabled when it is empty.
   COMMUNITY_DELIVERY_SECRET: z.string().default(''),
+  // Mock-mode key for the UGC action approval HMAC (M074). It is optional so
+  // existing deployments keep working; the server falls back to
+  // EMAIL_HASH_SALT. Group 8 replaces the HMAC with a real wallet signature.
+  UGC_ACTION_SECRET: z.string().optional(),
   MAIL_MODE: z.enum(['dev', 'smtp']).default('dev'),
   SMTP_HOST: z.string().default(''),
   SMTP_PORT: z.coerce.number().int().positive().default(587),

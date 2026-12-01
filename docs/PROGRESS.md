@@ -122,3 +122,4 @@ M070 | done | academic-year rollover validates continuing rosters, creates a fre
 M071 | done | registrar wallet-loss re-issue hashes the roster lookup email, clears enrollment, and limits each eligible entry to one re-issue per UTC semester
 M072 | done | university dashboard refreshes on SSE events, alerts on new and newly overdue complaints with a badge/toast, supports optional sound, and reconnects with snapshot reconciliation
 M073 | done | UGC officers can sign in separately, load the shared passphrase-protected UGC key, and open the dashboard with their name and role in the header
+M074 | done | UGC multi-signature actions: two distinct officers' HMAC approvals execute university registration, suspension and ceiling changes; repeated approvals by one officer do not count

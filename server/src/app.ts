@@ -67,6 +67,13 @@ import {
   saveBlob,
   sha256Buffer,
 } from './services/blobs.js';
+import {
+  UGC_ACTION_KINDS,
+  UgcActionError,
+  approveUgcAction,
+  listUgcActions,
+  proposeUgcAction,
+} from './services/ugcActions.js';
 
 const otpRequestSchema = z.object({ email: z.string().email() });
 const otpVerifySchema = z.object({
@@ -109,6 +116,10 @@ const complaintListQuerySchema = z
 const universityQuerySchema = z
   .object({ university: z.string().min(1).optional() })
   .strict();
+const ugcActionCreateSchema = z.object({
+  kind: z.enum(UGC_ACTION_KINDS),
+  payload: z.unknown(),
+});
 
 interface ComplaintViewer {
   viewerRole: ComplaintViewerRole;
@@ -132,6 +143,22 @@ const ledgerErrorReply = (
     return reply.code(400).send({ error: error.message });
   }
   throw error;
+};
+
+const ugcActionErrorReply = (
+  reply: FastifyReply,
+  error: unknown,
+): FastifyReply => {
+  if (!(error instanceof UgcActionError)) {
+    throw error;
+  }
+  if (error.reason === 'not_found' || error.reason === 'university_not_found') {
+    return reply.code(404).send({ error: error.message });
+  }
+  if (error.reason === 'duplicate_domain') {
+    return reply.code(409).send({ error: error.message });
+  }
+  return reply.code(400).send({ error: error.message });
 };
 
 const resolveViewer = (
@@ -204,6 +231,12 @@ export const buildApp = async (
   );
   const complaints = complaintLedger ?? new MockLedger(db, { publish });
   const enrollmentProof = requireEnrollmentProof(complaints);
+  // Mock-mode key for UGC approval HMACs. A configured UGC_ACTION_SECRET wins;
+  // otherwise the existing email-hash salt keeps local/demo installs working.
+  const ugcActionSecret =
+    config.UGC_ACTION_SECRET !== undefined && config.UGC_ACTION_SECRET !== ''
+      ? config.UGC_ACTION_SECRET
+      : config.EMAIL_HASH_SALT;
 
   await app.register(cors, {
     origin: config.WEB_ORIGIN,
@@ -833,6 +866,73 @@ export const buildApp = async (
     const staff = verifySession(db, token);
     return { staff };
   });
+
+  // M074: UGC multi-signature actions. Any UGC officer can propose; the action
+  // executes only after UGC_ACTION_APPROVALS_REQUIRED distinct officers approve.
+  // University staff and unauthenticated callers are refused.
+  const requireUgcOfficer = requireStaff(['ugc', 'ugc_officer']);
+
+  app.get(
+    '/api/ugc/actions',
+    { preHandler: requireUgcOfficer },
+    (request, reply) => {
+      const staff = request.staff;
+      if (staff === undefined || staff.university_id !== null) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
+      return listUgcActions(db);
+    },
+  );
+
+  app.post(
+    '/api/ugc/actions',
+    { preHandler: requireUgcOfficer },
+    (request, reply) => {
+      const staff = request.staff;
+      if (staff === undefined || staff.university_id !== null) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
+      const parsed = ugcActionCreateSchema.safeParse(request.body);
+      if (!parsed.success) {
+        reply.code(400);
+        return { error: 'invalid request' };
+      }
+      try {
+        const action = proposeUgcAction(db, {
+          kind: parsed.data.kind,
+          payload: parsed.data.payload,
+          officer: staff,
+        });
+        reply.code(201);
+        return action;
+      } catch (error) {
+        return ugcActionErrorReply(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/ugc/actions/:id/approve',
+    { preHandler: requireUgcOfficer },
+    (request, reply) => {
+      const staff = request.staff;
+      if (staff === undefined || staff.university_id !== null) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
+      try {
+        return approveUgcAction(db, {
+          actionId: request.params.id,
+          officer: staff,
+          signatureSecret: ugcActionSecret,
+        });
+      } catch (error) {
+        return ugcActionErrorReply(reply, error);
+      }
+    },
+  );
 
   app.post(
     '/api/complaints',
