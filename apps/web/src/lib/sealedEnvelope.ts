@@ -160,3 +160,20 @@ export function envelopeWrappedKey(envelope: SealedEnvelope): Uint8Array {
   }
   return base64ToBytes(envelope.sealedKeyWrapped);
 }
+
+/**
+ * Opens a community-sealed complaint payload. University readers must use the
+ * envelope parser (hex IV, `kind`, optional wrapped key), not the older
+ * base64-IV `parseSealedPayloadBlob` helper: the two formats are not
+ * interchangeable and mixing them fails the payload hash check.
+ */
+export async function openCommunityEnvelope(
+  bytes: Uint8Array,
+  communityKey: Uint8Array,
+): Promise<unknown> {
+  const envelope = parseSealedEnvelope(bytes);
+  if (envelope.kind !== 'community') {
+    throw new Error('this payload is sealed for the UGC only');
+  }
+  return openSealedEnvelope(envelope, communityKey);
+}

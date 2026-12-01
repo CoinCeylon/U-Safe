@@ -32,12 +32,16 @@ export type Config = z.infer<typeof envSchema>;
 
 export const loadConfig = (): Config => {
   const config = envSchema.parse(process.env);
-  if (
-    process.env.DATABASE_PATH === undefined &&
-    config.DB_PATH !== undefined &&
-    config.DB_PATH !== ''
-  ) {
-    return { ...config, DATABASE_PATH: config.DB_PATH };
+  // An empty environment value (for example `DB_PATH=` copied from
+  // .env.example) means "unset", not the current directory.
+  const configured = process.env.DATABASE_PATH?.trim();
+  const alias = process.env.DB_PATH?.trim();
+  if (configured === undefined || configured === '') {
+    return {
+      ...config,
+      DATABASE_PATH:
+        alias !== undefined && alias !== '' ? alias : './data/usafe.db',
+    };
   }
   return config;
 };

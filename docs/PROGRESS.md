@@ -124,3 +124,7 @@ M072 | done | university dashboard refreshes on SSE events, alerts on new and ne
 M073 | done | UGC officers can sign in separately, load the shared passphrase-protected UGC key, and open the dashboard with their name and role in the header
 M074 | done | UGC multi-signature actions: two distinct officers' HMAC approvals execute university registration, suspension and ceiling changes; repeated approvals by one officer do not count
 M075 | done | UGC portal screens propose university registration, list approvals with progress, approve or reject actions, and show universities with active/suspended status; suspended universities refuse new complaints and enrollments
+M057 | fixed | optional accused-person details are always available on the complaint form and included whenever non-empty
+M067 | fixed | university detail reads the submission envelope (hex IV) and USF1 evidence frame with the real hash/wrappedKeys manifest, restoring descriptions, previews and the integrity tick
+M067 | tested | Human test 6 passed 8/8 on the human-test branch with isolated student origins; report in docs/HUMAN_TEST_6_REPORT.md
+TOOLING | fixed | seed:keys and other tsx helpers switch to Node 20, empty DB_PATH is treated as unset, and try:expire-grace supports the rollover check
