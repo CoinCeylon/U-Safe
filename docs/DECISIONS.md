@@ -532,6 +532,62 @@ fixing agent did not commit anything; all changes are left for human review.
 - M075: the UGC portal adds `/universities` and `/actions`. They only need an
   officer session, not the shared UGC decryption key; the key remains required
   for reading complaint contents on the dashboard.
+- M076: the national summary lives behind a new UGC-only route
+  `GET /api/ugc/summary` backed by `MockLedger.getNationalSummary()` (route
+  guarded by the M074 `requireUgcOfficer` hook plus the null-university
+  check). Exact per-university rows (complaints, pending, finished, overdue,
+  supporters total) and exact national status counts are acceptable there
+  because UGC viewers already receive exact per-university totals and exact
+  global totals from `getStats` (M046); the category breakdown stays bucketed
+  through the same `protectBreakdown` helper. "Time to first action" is the
+  earliest `ml_history` row with actor `university` or `ugc` minus the
+  complaint's `created_at`, averaged over complaints that have one (filing
+  rows are actor `student` and deadline escalations are actor `system`, so
+  neither counts); `null` means no staff action has happened yet.
+- M076: the two charts are hand-written inline SVG built from pure geometry
+  functions in `apps/web/src/ugc/charts.ts` (no chart library). All label text
+  is XML-escaped, each rect carries an `aria-label`, and bar labels are
+  truncated for 375px screens. The UGC dashboard route `/` now shows the
+  summary without requiring the decryption key (aggregates only); the M060
+  shared complaint overview stays reachable at `/complaints` (key required)
+  until M077 replaces it with the full all-complaints list.
+- M077: the all-complaints list reuses the public `GET /api/complaints` with
+  the UGC officer token (no new server route): a null-university staff token
+  already resolves to the `ugc` viewer and receives every complaint
+  unredacted, and the public `GET /api/universities` supplies the university
+  names. Filtering, sorting, pinning and 25-row pagination run in the browser
+  (mirroring the M066 university dashboard) rather than extending
+  `ListComplaintsFilter`, because the UGC viewer already downloads the entire
+  national list. University names are never sent back to the server; the
+  client maps `universityId` to a name locally.
+- M077: pins are defined in `apps/web/src/ugc/complaintsView.ts` — a complaint
+  is pinned when it is escalated, urgent, or UGC-owned (staff-involved). Each
+  group is sorted by the chosen order and the pinned group is placed before
+  the rest, so pins stay at the top under every sort. The support column
+  shows a "Reached N" marker (SUPPORT_ALERT_THRESHOLD) purely as an
+  informational badge; M118 turns it into a real alert with an `alerted`
+  flag. The list needs no decryption key: rows carry only record fields,
+  never complaint text.
+- M078: the UGC reads complaint payloads through a new officer-only route
+  `GET /api/ugc/universities/:id/community-key` that serves the stored
+  `community_key_wrapped_for_ugc` base64 copy. The server can never unwrap
+  it; the browser unwraps with the shared UGC private key
+  (`apps/web/src/ugc/payloadOpen.ts`). UGC-owned complaints skip that route
+  entirely and recover the per-complaint AES key from the envelope's
+  `sealedKeyWrapped`. `openUgcComplaintPayload` returns the unwrapped
+  community key for normal complaints so the outcome message (sealed with
+  the community key, M068) reuses it; a UGC-only outcome that cannot be
+  opened falls back to the plain "Outcome recorded." note (M080 defines the
+  dual-sealed outcome).
+- M078: evidence per-file keys use `wrappedKeys.ugc`, which the manifest
+  always carries — including on staff-involved complaints where the
+  university copy is absent — so the UGC detail page reuses the M067
+  evidence helpers (`university/evidenceCrypto.ts`) unchanged, with the UGC
+  private key and the same "Integrity verified" tick. The escalation reason
+  is rendered from the record (deadline lapsed, pinned on the list); the
+  UGC notes section shows an empty state until the M079 flow records notes.
+  The M077 list rows now link to `#/complaints/:id`, and the detail route
+  requires the shared UGC key because it decrypts content.
 
 
 - M067: the university detail page reads the `SealedEnvelope` written by the

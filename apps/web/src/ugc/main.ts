@@ -2,7 +2,6 @@ import '../styles/app.css';
 import { createFrame } from '../ui/frame';
 import { createRouter } from '../lib/router';
 import { button } from '../ui/button';
-import { renderUgcComplaintOverview } from '../lib/complaintOverview';
 import { createLoginView } from '../university/login';
 import {
   clearSession,
@@ -13,6 +12,9 @@ import {
 import { renderUgcKeySetup } from './keySetup';
 import { renderUgcActions } from './actions';
 import { renderUgcUniversities } from './universities';
+import { renderUgcSummary } from './summary';
+import { renderUgcComplaints } from './complaints';
+import { renderUgcComplaintDetail } from './detail';
 import { clearLoadedUgcKey, getLoadedUgcKey } from './ugcKeys';
 
 const UGC_SESSION_KEY = 'usafe.ugc.session';
@@ -45,6 +47,7 @@ const buildNavigation = (): void => {
   }
   portalFrame.setNav([
     { label: 'Dashboard', path: '/' },
+    { label: 'Complaints', path: '/complaints' },
     { label: 'Universities', path: '/universities' },
     { label: 'Actions', path: '/actions' },
     { label: 'Key setup', path: '/keys' },
@@ -125,9 +128,31 @@ const requireOfficer = (
 };
 
 router.register('/', () =>
-  requireOfficer((section) => {
+  requireOfficer((section, officer) => {
+    section.textContent = 'Loading the national summary…';
+    void renderUgcSummary(section, officer);
+  }, false),
+);
+
+router.register('/complaints', () =>
+  requireOfficer((section, officer) => {
     section.textContent = 'Loading complaints…';
-    void renderUgcComplaintOverview(section);
+    void renderUgcComplaints(section, officer);
+  }, false),
+);
+
+router.register('/complaints/:id', (params) =>
+  requireOfficer((section, officer) => {
+    const complaintId = params.id ?? '';
+    if (complaintId === '') {
+      router.navigate('/complaints');
+      return;
+    }
+    section.textContent = 'Loading complaint…';
+    void renderUgcComplaintDetail(section, {
+      session: officer,
+      complaintId,
+    });
   }, true),
 );
 

@@ -12,6 +12,7 @@ import type {
   GetRootsResult,
   GetStatsInput,
   GetStatsResult,
+  GetNationalSummaryResult,
   ListComplaintsFilter,
   ListComplaintsResult,
   MembershipProof,
@@ -63,6 +64,7 @@ export interface ComplaintLedger {
   getComplaint(input: GetComplaintInput): Promise<GetComplaintResult>;
   getHistory(input: GetHistoryInput): Promise<GetHistoryResult>;
   getStats(input: GetStatsInput): Promise<GetStatsResult>;
+  getNationalSummary(): Promise<GetNationalSummaryResult>;
   getLeaves(input: GetLeavesInput): Promise<GetLeavesResult>;
   getRoots(input: GetRootsInput): Promise<GetRootsResult>;
 }

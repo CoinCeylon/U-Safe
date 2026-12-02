@@ -956,6 +956,53 @@ export const buildApp = async (
     },
   );
 
+  // M076: national summary dashboard. UGC officers only; the figures are
+  // aggregates and never include student identity or complaint content.
+  app.get(
+    '/api/ugc/summary',
+    { preHandler: requireUgcOfficer },
+    async (request, reply) => {
+      const staff = request.staff;
+      if (staff === undefined || staff.university_id !== null) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
+      try {
+        return await complaints.getNationalSummary();
+      } catch (error) {
+        return ledgerErrorReply(reply, error);
+      }
+    },
+  );
+
+  // M078: the community key copy wrapped for the UGC public key. UGC officers
+  // unwrap it in the browser with the shared UGC private key to read normal
+  // complaint payloads. The server itself can never unwrap it.
+  app.get<{ Params: { id: string } }>(
+    '/api/ugc/universities/:id/community-key',
+    { preHandler: requireUgcOfficer },
+    (request, reply) => {
+      const staff = request.staff;
+      if (staff === undefined || staff.university_id !== null) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
+      const university = getUniversity(db, request.params.id);
+      if (university === null) {
+        reply.code(404);
+        return { error: 'not found' };
+      }
+      if (
+        university.community_key_wrapped_for_ugc === null ||
+        university.community_key_wrapped_for_ugc === ''
+      ) {
+        reply.code(404);
+        return { error: 'no community key has been created for this university' };
+      }
+      return { wrappedForUgc: university.community_key_wrapped_for_ugc };
+    },
+  );
+
   app.post(
     '/api/complaints',
     { preHandler: enrollmentProof },
