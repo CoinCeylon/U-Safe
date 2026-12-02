@@ -1553,4 +1553,160 @@ describe('MockLedger (M037)', () => {
     db.close();
     rmSync(dir, { recursive: true, force: true });
   });
+
+  it('getNationalSummary reports figures that match the database (M076)', async () => {
+    const { db, dir } = newDb();
+    const insertUniversity = db.prepare(
+      `INSERT INTO universities (id, name, domain, enrollment_ceiling, status)
+       VALUES (?, ?, ?, ?, ?)`,
+    );
+    insertUniversity.run('uni-a', 'Alpha University', 'alpha.ac.lk', 100, 'active');
+    insertUniversity.run('uni-b', 'Beta University', 'beta.ac.lk', 100, 'active');
+    insertUniversity.run('uni-c', 'Gamma University', 'gamma.ac.lk', 100, 'suspended');
+    const ledger = new MockLedger(db);
+
+    // Three complaints in uni-a: one pending, one finished (overdue deadline
+    // ignored because it is finished), one not started and overdue.
+    // One complaint in uni-b, none in uni-c.
+    const insertComplaint = db.prepare(`
+      INSERT INTO ml_complaints (
+        id, university_id, category, urgency, staff_involved, owner_role,
+        payload_hash, payload_locator, created_at, deadline_at, status,
+        escalated, reopened, support_count, outcome_hash, last_updated_at
+      ) VALUES (?, ?, ?, ?, ?, 'university', ?, NULL, ?, ?, ?, 0, 0, ?, NULL, ?)
+    `);
+    const past = '2026-01-01T00:00:00.000Z';
+    const future = '2027-01-01T00:00:00.000Z';
+    insertComplaint.run(
+      'c-a-1', 'uni-a', 'verbal', 'normal', 0, 'p-a-1',
+      '2026-02-01T00:00:00.000Z', future, 'pending_investigation', 3,
+      '2026-02-02T00:00:00.000Z',
+    );
+    insertComplaint.run(
+      'c-a-2', 'uni-a', 'verbal', 'normal', 0, 'p-a-2',
+      '2026-02-03T00:00:00.000Z', past, 'finished', 2,
+      '2026-02-05T00:00:00.000Z',
+    );
+    insertComplaint.run(
+      'c-a-3', 'uni-a', 'cyber', 'urgent', 1, 'p-a-3',
+      '2026-02-07T00:00:00.000Z', past, 'not_started', 0,
+      '2026-02-07T00:00:00.000Z',
+    );
+    insertComplaint.run(
+      'c-b-1', 'uni-b', 'physical', 'normal', 0, 'p-b-1',
+      '2026-02-08T00:00:00.000Z', future, 'finished', 5,
+      '2026-02-09T00:00:00.000Z',
+    );
+
+    // First actions: c-a-1 after 1 day, c-b-1 after 1 day. c-a-2 was finished
+    // but without a staff history row (its outcome came from the UGC), and
+    // c-a-3 never left not_started.
+    const insertHistory = db.prepare(`
+      INSERT INTO ml_history (complaint_id, status, at, actor_role, note_hash)
+      VALUES (?, ?, ?, ?, NULL)
+    `);
+    insertHistory.run('c-a-1', 'not_started', '2026-02-01T00:00:00.000Z', 'student');
+    insertHistory.run('c-a-1', 'pending_investigation', '2026-02-02T00:00:00.000Z', 'university');
+    insertHistory.run('c-b-1', 'pending_investigation', '2026-02-09T00:00:00.000Z', 'university');
+    insertHistory.run('c-b-1', 'finished', '2026-02-10T00:00:00.000Z', 'ugc');
+    // A system escalation row must not count as a first action.
+    insertHistory.run('c-a-3', 'not_started', '2026-02-07T00:12:00.000Z', 'system');
+
+    const summary = await ledger.getNationalSummary();
+
+    expect(summary.totalComplaints).toBe(4);
+    expect(summary.activeUniversities).toBe(2);
+    expect(summary.statusCounts).toEqual({
+      notStarted: 1,
+      pendingInvestigation: 1,
+      finished: 2,
+    });
+    // (86400 + 86400) / 2 = 86400 seconds.
+    expect(summary.averageTimeToFirstActionSeconds).toBe(86400);
+    // Only c-a-3 is overdue: c-a-2 is finished, so its past deadline does
+    // not count, matching getStats.
+    expect(summary.overdue).toBe(1);
+    expect(summary.staffInvolved).toBe(1);
+    // Category breakdowns keep the M046 small-group rule: every category
+    // is below MIN_GROUP_SIZE, so all are protected (null) and merged into
+    // "other", which is itself below the minimum.
+    expect(summary.byCategory.verbal).toBeNull();
+    expect(summary.byCategory.physical).toBeNull();
+    expect(summary.byCategory.cyber).toBeNull();
+    expect(summary.byCategory.other).toBeNull();
+
+    expect(summary.universities).toHaveLength(3);
+    const alpha = summary.universities.find(
+      (university) => university.universityId === 'uni-a',
+    );
+    expect(alpha).toEqual({
+      universityId: 'uni-a',
+      name: 'Alpha University',
+      status: 'active',
+      complaints: 3,
+      pendingInvestigation: 1,
+      finished: 1,
+      overdue: 1,
+      supportersTotal: 5,
+    });
+    const beta = summary.universities.find(
+      (university) => university.universityId === 'uni-b',
+    );
+    expect(beta).toEqual({
+      universityId: 'uni-b',
+      name: 'Beta University',
+      status: 'active',
+      complaints: 1,
+      pendingInvestigation: 0,
+      finished: 1,
+      overdue: 0,
+      supportersTotal: 5,
+    });
+    const gamma = summary.universities.find(
+      (university) => university.universityId === 'uni-c',
+    );
+    expect(gamma).toEqual({
+      universityId: 'uni-c',
+      name: 'Gamma University',
+      status: 'suspended',
+      complaints: 0,
+      pendingInvestigation: 0,
+      finished: 0,
+      overdue: 0,
+      supportersTotal: 0,
+    });
+
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('getNationalSummary returns no average before any staff action, and an exact category count at five complaints', async () => {
+    const { db, dir } = newDb();
+    db.prepare(
+      `INSERT INTO universities (id, name, domain, enrollment_ceiling) VALUES (?, ?, ?, ?)`,
+    ).run('uni-1', 'Test University', 'test.ac.lk', 10);
+    const ledger = new MockLedger(db);
+
+    for (let index = 0; index < 5; index += 1) {
+      insertStatsComplaint(db, `c-n-${index}`, 'uni-1', 'verbal');
+    }
+
+    const summary = await ledger.getNationalSummary();
+    expect(summary.totalComplaints).toBe(5);
+    expect(summary.averageTimeToFirstActionSeconds).toBeNull();
+    expect(summary.byCategory.verbal).toBe(5);
+    expect(summary.universities[0]).toEqual({
+      universityId: 'uni-1',
+      name: 'Test University',
+      status: 'active',
+      complaints: 5,
+      pendingInvestigation: 0,
+      finished: 0,
+      overdue: 0,
+      supportersTotal: 0,
+    });
+
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
 });

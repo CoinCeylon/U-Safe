@@ -13,6 +13,7 @@ import {
 import { renderUgcKeySetup } from './keySetup';
 import { renderUgcActions } from './actions';
 import { renderUgcUniversities } from './universities';
+import { renderUgcSummary } from './summary';
 import { clearLoadedUgcKey, getLoadedUgcKey } from './ugcKeys';
 
 const UGC_SESSION_KEY = 'usafe.ugc.session';
@@ -45,6 +46,7 @@ const buildNavigation = (): void => {
   }
   portalFrame.setNav([
     { label: 'Dashboard', path: '/' },
+    { label: 'Complaints', path: '/complaints' },
     { label: 'Universities', path: '/universities' },
     { label: 'Actions', path: '/actions' },
     { label: 'Key setup', path: '/keys' },
@@ -125,6 +127,13 @@ const requireOfficer = (
 };
 
 router.register('/', () =>
+  requireOfficer((section, officer) => {
+    section.textContent = 'Loading the national summary…';
+    void renderUgcSummary(section, officer);
+  }, false),
+);
+
+router.register('/complaints', () =>
   requireOfficer((section) => {
     section.textContent = 'Loading complaints…';
     void renderUgcComplaintOverview(section);

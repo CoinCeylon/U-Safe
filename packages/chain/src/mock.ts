@@ -37,6 +37,8 @@ import type {
   GetRootsResult,
   GetStatsInput,
   GetStatsResult,
+  GetNationalSummaryResult,
+  UniversitySummaryRow,
   HistoryActorRole,
   ListComplaintsFilter,
   ListComplaintsResult,
@@ -912,6 +914,152 @@ export class MockLedger implements LedgerAdapter {
         ? staffInvolved
         : bucketCount(staffInvolved, MIN_GROUP_SIZE),
       ...(isUgc ? { byUniversity } : {}),
+    });
+  }
+
+  /**
+   * National summary for the UGC dashboard (M076).
+   *
+   * UGC-only: the server route refuses every other caller. Exact figures are
+   * fine here because UGC viewers already receive exact per-university totals
+   * from `getStats` (M046); category breakdowns stay bucketed.
+   */
+  getNationalSummary(): Promise<GetNationalSummaryResult> {
+    const universityRows = this.db
+      .prepare('SELECT id, name, status FROM universities ORDER BY name ASC')
+      .all() as Array<{ id: string; name: string; status: string }>;
+
+    const complaintRows = this.db
+      .prepare(
+        `SELECT id, university_id, category, status, deadline_at, staff_involved,
+                support_count, created_at
+         FROM ml_complaints`,
+      )
+      .all() as Array<{
+      id: string;
+      university_id: string;
+      category: string;
+      status: string;
+      deadline_at: string;
+      staff_involved: number;
+      support_count: number;
+      created_at: string;
+    }>;
+
+    // First action = earliest status change by the case owner (university or
+    // UGC staff). Filing (student) and escalation (system) rows never count.
+    const firstActionRows = this.db
+      .prepare(
+        `SELECT complaint_id, MIN(at) AS first_at
+         FROM ml_history
+         WHERE actor_role IN ('university', 'ugc')
+         GROUP BY complaint_id`,
+      )
+      .all() as Array<{ complaint_id: string; first_at: string }>;
+    const firstActionAt = new Map(
+      firstActionRows.map((row) => [row.complaint_id, row.first_at]),
+    );
+
+    const byCategory = Object.fromEntries(
+      CATEGORIES.map((category) => [category, 0]),
+    ) as Record<Category, number>;
+    const statusCounts = {
+      notStarted: 0,
+      pendingInvestigation: 0,
+      finished: 0,
+    };
+    const perUniversity = new Map<
+      string,
+      {
+        complaints: number;
+        pendingInvestigation: number;
+        finished: number;
+        overdue: number;
+        supportersTotal: number;
+      }
+    >();
+    const now = new Date().toISOString();
+    let overdue = 0;
+    let staffInvolved = 0;
+    let firstActionSecondsTotal = 0;
+    let firstActionCount = 0;
+
+    for (const university of universityRows) {
+      perUniversity.set(university.id, {
+        complaints: 0,
+        pendingInvestigation: 0,
+        finished: 0,
+        overdue: 0,
+        supportersTotal: 0,
+      });
+    }
+
+    for (const row of complaintRows) {
+      byCategory[row.category as Category] += 1;
+      if (row.status === 'pending_investigation') {
+        statusCounts.pendingInvestigation += 1;
+      } else if (row.status === 'finished') {
+        statusCounts.finished += 1;
+      } else {
+        statusCounts.notStarted += 1;
+      }
+      if (row.staff_involved === 1) {
+        staffInvolved += 1;
+      }
+      if (row.deadline_at <= now && row.status !== 'finished') {
+        overdue += 1;
+      }
+
+      const universityTotals = perUniversity.get(row.university_id);
+      if (universityTotals !== undefined) {
+        universityTotals.complaints += 1;
+        if (row.status === 'pending_investigation') {
+          universityTotals.pendingInvestigation += 1;
+        } else if (row.status === 'finished') {
+          universityTotals.finished += 1;
+        }
+        if (row.deadline_at <= now && row.status !== 'finished') {
+          universityTotals.overdue += 1;
+        }
+        universityTotals.supportersTotal += Number(row.support_count);
+      }
+
+      const firstAt = firstActionAt.get(row.id);
+      if (firstAt !== undefined) {
+        const seconds =
+          (Date.parse(firstAt) - Date.parse(row.created_at)) / 1000;
+        if (seconds >= 0) {
+          firstActionSecondsTotal += seconds;
+          firstActionCount += 1;
+        }
+      }
+    }
+
+    return Promise.resolve({
+      totalComplaints: complaintRows.length,
+      activeUniversities: universityRows.filter(
+        (university) => university.status === 'active',
+      ).length,
+      statusCounts,
+      averageTimeToFirstActionSeconds:
+        firstActionCount === 0
+          ? null
+          : Math.round(firstActionSecondsTotal / firstActionCount),
+      overdue,
+      staffInvolved,
+      byCategory: this.protectBreakdown(byCategory),
+      universities: universityRows.map((university) => ({
+        universityId: university.id,
+        name: university.name,
+        status: university.status,
+        ...(perUniversity.get(university.id) ?? {
+          complaints: 0,
+          pendingInvestigation: 0,
+          finished: 0,
+          overdue: 0,
+          supportersTotal: 0,
+        }),
+      })) satisfies UniversitySummaryRow[],
     });
   }
 

@@ -13,6 +13,7 @@ import type {
   GetRootsResult,
   GetStatsInput,
   GetStatsResult,
+  GetNationalSummaryResult,
   ListComplaintsFilter,
   ListComplaintsResult,
   MarkEscalatedInput,
@@ -173,6 +174,18 @@ export interface LedgerAdapter {
    * staff-involved counts. Small-group protection is applied to breakdowns.
    */
   getStats(input: GetStatsInput): Promise<GetStatsResult>;
+
+  /**
+   * Returns the national summary for the UGC dashboard.
+   *
+   * Who may call: UGC staff only (the server route enforces this).
+   * Reveals: aggregate figures — total complaints, active universities, exact
+   * status counts, average time to first action, overdue and staff-involved
+   * counts, and one summary row per university (complaints, pending, finished,
+   * overdue, supporters total). Category breakdowns keep the M046 small-group
+   * rule. Nothing about any student is revealed.
+   */
+  getNationalSummary(): Promise<GetNationalSummaryResult>;
 }
 
 export type { MembershipProof };

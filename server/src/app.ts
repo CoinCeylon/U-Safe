@@ -956,6 +956,25 @@ export const buildApp = async (
     },
   );
 
+  // M076: national summary dashboard. UGC officers only; the figures are
+  // aggregates and never include student identity or complaint content.
+  app.get(
+    '/api/ugc/summary',
+    { preHandler: requireUgcOfficer },
+    async (request, reply) => {
+      const staff = request.staff;
+      if (staff === undefined || staff.university_id !== null) {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
+      try {
+        return await complaints.getNationalSummary();
+      } catch (error) {
+        return ledgerErrorReply(reply, error);
+      }
+    },
+  );
+
   app.post(
     '/api/complaints',
     { preHandler: enrollmentProof },

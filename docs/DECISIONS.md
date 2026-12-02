@@ -532,6 +532,25 @@ fixing agent did not commit anything; all changes are left for human review.
 - M075: the UGC portal adds `/universities` and `/actions`. They only need an
   officer session, not the shared UGC decryption key; the key remains required
   for reading complaint contents on the dashboard.
+- M076: the national summary lives behind a new UGC-only route
+  `GET /api/ugc/summary` backed by `MockLedger.getNationalSummary()` (route
+  guarded by the M074 `requireUgcOfficer` hook plus the null-university
+  check). Exact per-university rows (complaints, pending, finished, overdue,
+  supporters total) and exact national status counts are acceptable there
+  because UGC viewers already receive exact per-university totals and exact
+  global totals from `getStats` (M046); the category breakdown stays bucketed
+  through the same `protectBreakdown` helper. "Time to first action" is the
+  earliest `ml_history` row with actor `university` or `ugc` minus the
+  complaint's `created_at`, averaged over complaints that have one (filing
+  rows are actor `student` and deadline escalations are actor `system`, so
+  neither counts); `null` means no staff action has happened yet.
+- M076: the two charts are hand-written inline SVG built from pure geometry
+  functions in `apps/web/src/ugc/charts.ts` (no chart library). All label text
+  is XML-escaped, each rect carries an `aria-label`, and bar labels are
+  truncated for 375px screens. The UGC dashboard route `/` now shows the
+  summary without requiring the decryption key (aggregates only); the M060
+  shared complaint overview stays reachable at `/complaints` (key required)
+  until M077 replaces it with the full all-complaints list.
 
 
 - M067: the university detail page reads the `SealedEnvelope` written by the

@@ -463,6 +463,38 @@ export const getStatsInputSchema = z
   })
   .strict() satisfies z.ZodType<GetStatsInput>;
 
+// ---------------------------------------------------------------------------
+// National summary (UGC only, M076)
+// ---------------------------------------------------------------------------
+
+export interface UniversitySummaryRow {
+  universityId: string;
+  name: string;
+  status: string;
+  complaints: number;
+  pendingInvestigation: number;
+  finished: number;
+  overdue: number;
+  supportersTotal: number;
+}
+
+export interface NationalStatusCounts {
+  notStarted: number;
+  pendingInvestigation: number;
+  finished: number;
+}
+
+export interface GetNationalSummaryResult {
+  totalComplaints: number;
+  activeUniversities: number;
+  statusCounts: NationalStatusCounts;
+  averageTimeToFirstActionSeconds: number | null;
+  overdue: number;
+  staffInvolved: number;
+  byCategory: CategoryStatsBreakdown;
+  universities: UniversitySummaryRow[];
+}
+
 const protectedCountSchema = z.number().int().nonnegative().nullable();
 
 export const getStatsResultSchema = z
@@ -500,3 +532,44 @@ export const getStatsResultSchema = z
       .optional(),
   })
   .strict() satisfies z.ZodType<GetStatsResult>;
+
+export const universitySummaryRowSchema = z
+  .object({
+    universityId: z.string().min(1),
+    name: z.string().min(1),
+    status: z.string().min(1),
+    complaints: z.number().int().nonnegative(),
+    pendingInvestigation: z.number().int().nonnegative(),
+    finished: z.number().int().nonnegative(),
+    overdue: z.number().int().nonnegative(),
+    supportersTotal: z.number().int().nonnegative(),
+  })
+  .strict() satisfies z.ZodType<UniversitySummaryRow>;
+
+export const getNationalSummaryResultSchema = z
+  .object({
+    totalComplaints: z.number().int().nonnegative(),
+    activeUniversities: z.number().int().nonnegative(),
+    statusCounts: z
+      .object({
+        notStarted: z.number().int().nonnegative(),
+        pendingInvestigation: z.number().int().nonnegative(),
+        finished: z.number().int().nonnegative(),
+      })
+      .strict(),
+    averageTimeToFirstActionSeconds: z.number().nonnegative().nullable(),
+    overdue: z.number().int().nonnegative(),
+    staffInvolved: z.number().int().nonnegative(),
+    byCategory: z
+      .object({
+        verbal: protectedCountSchema,
+        physical: protectedCountSchema,
+        sexual: protectedCountSchema,
+        cyber: protectedCountSchema,
+        financial: protectedCountSchema,
+        other: protectedCountSchema,
+      })
+      .strict(),
+    universities: z.array(universitySummaryRowSchema),
+  })
+  .strict() satisfies z.ZodType<GetNationalSummaryResult>;
