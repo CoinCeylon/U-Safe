@@ -13,12 +13,11 @@
 import { badge, statusBadge } from '../ui/badge';
 import { card } from '../ui/card';
 import type { Status } from '@usafe/shared';
-import { openPayload, type SealedPayload } from '@usafe/crypto';
 import {
-  parseSealedPayloadBlob,
   type ComplaintPayload,
   type EvidenceManifestEntry,
 } from '@usafe/shared';
+import { openCommunityEnvelope } from '../lib/sealedEnvelope';
 import type { StaffSession } from './auth';
 import { getLoadedRoleKey } from './staffKeys';
 import { getLoadedCommunityKey } from './communityKeyAccess';
@@ -292,8 +291,10 @@ const fetchAndOpenPayload = async (
   if (!response.ok) {
     throw new Error(`The payload blob could not be fetched (status ${response.status}).`);
   }
-  const sealed: SealedPayload = parseSealedPayloadBlob(await response.text());
-  const payload = (await openPayload(sealed, communityKey)) as Partial<ComplaintPayload>;
+  const payload = (await openCommunityEnvelope(
+    new Uint8Array(await response.arrayBuffer()),
+    communityKey,
+  )) as Partial<ComplaintPayload>;
   if (
     typeof payload.description !== 'string' ||
     !Array.isArray(payload.evidence)
@@ -388,14 +389,18 @@ const renderEvidenceItem = (
 
   void (async () => {
     try {
-      const response = await fetch(`/api/blobs/${entry.blobHash}`);
+      const response = await fetch(`/api/blobs/${entry.hash}`);
       if (!response.ok) {
         throw new Error(`blob status ${response.status}`);
       }
       const blob = new Uint8Array(await response.arrayBuffer());
-      const fileKey = await unwrapEvidenceFileKey(entry.wrappedKey, privateKey);
-      const plain = await decryptEvidenceBlob(blob, fileKey);
-      const integrity = await verifyEvidenceIntegrity(plain, entry);
+      const wrappedKey = entry.wrappedKeys.university;
+      if (wrappedKey === undefined) {
+        throw new Error('no university-wrapped key in the manifest');
+      }
+      const fileKey = await unwrapEvidenceFileKey(wrappedKey, privateKey);
+      const plain = await decryptEvidenceBlob(blob, fileKey, entry.size);
+      const integrity = await verifyEvidenceIntegrity(plain, blob, entry);
       status.remove();
 
       if (!integrity.ok) {
@@ -403,7 +408,7 @@ const renderEvidenceItem = (
           integrityWarning(
             integrity.reason === 'size'
               ? 'Integrity check failed: the decrypted size does not match the manifest.'
-              : 'Integrity check failed: the SHA-256 does not match the manifest. This file was tampered with.',
+              : 'Integrity check failed: the encrypted file hash does not match the manifest. This file was tampered with.',
           ),
         );
         return;

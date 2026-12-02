@@ -19,11 +19,15 @@ export interface EvidenceManifestEntry {
   /** Plaintext byte size. */
   size: number;
   /** SHA-256 hex of the encrypted blob — its locator in the blob store. */
-  blobHash: string;
-  /** SHA-256 hex of the plaintext file, for the integrity tick. */
-  sha256: string;
-  /** base64 RSA-OAEP of the per-file AES key, wrapped for the university. */
-  wrappedKey: string;
+  hash: string;
+  /**
+   * Per-file AES key wrapped for each reader. The university copy is absent
+   * for staff-involved complaints, which only the UGC may open.
+   */
+  wrappedKeys: {
+    ugc: string;
+    university?: string;
+  };
 }
 
 /** Plaintext payload sealed inside the community-key blob. */

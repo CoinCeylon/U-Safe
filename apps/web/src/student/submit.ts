@@ -39,7 +39,8 @@ import {
   wrapAesKeyBytes,
   type MockProofData,
 } from '@usafe/crypto';
-import type { MembershipProof } from '@usafe/shared';
+import type { EvidenceManifestEntry, MembershipProof } from '@usafe/shared';
+export type { EvidenceManifestEntry } from '@usafe/shared';
 import {
   base64ToBytes,
   bytesToBase64,
@@ -131,14 +132,6 @@ interface EncryptedEvidence {
   hash: string;
   blob: Uint8Array;
   key: Uint8Array;
-}
-
-export interface EvidenceManifestEntry {
-  hash: string;
-  name: string;
-  type: string;
-  size: number;
-  wrappedKeys: { university?: string; ugc: string };
 }
 
 export interface PipelineOptions {

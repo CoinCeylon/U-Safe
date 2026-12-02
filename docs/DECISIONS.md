@@ -534,3 +534,16 @@ fixing agent did not commit anything; all changes are left for human review.
   for reading complaint contents on the dashboard.
 
 
+- M067: the university detail page reads the `SealedEnvelope` written by the
+  submission pipeline (hex IV and `kind`) through `openCommunityEnvelope`, not
+  the older base64-IV `parseSealedPayloadBlob` outcome helper. Evidence uses the
+  real manifest (`hash`, `wrappedKeys.university`, `size`) and the `USF1` frame;
+  the encrypted blob hash, decrypted size and GCM tags are checked before the
+  green integrity tick.
+- M057: the optional accused-person details field is shown on every complaint,
+  not only when the staff-involved box is ticked. The value is sealed in the
+  complaint payload and never appears on the ledger.
+- Tooling: root scripts that run `tsx` against SQLite (`seed:keys`, `demo:cli`,
+  `try:forge`, `try:duplicate`, `try:expire-grace`) switch to Node 20 with the
+  same nvm wrapper as `dev`, `test` and `check`. Empty `DATABASE_PATH`/`DB_PATH`
+  values are treated as unset, so `seed:keys` uses `server/data/usafe.db`.
