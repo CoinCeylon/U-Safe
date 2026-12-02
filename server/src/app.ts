@@ -90,6 +90,11 @@ const complaintStatusSchema = z.object({
   outcomeHash: z.string().min(1).nullable().default(null),
   outcomeLocator: z.string().min(1).nullable().optional(),
 });
+const complaintNoteSchema = z
+  .object({
+    sealedBlobHash: z.string().regex(/^[0-9a-fA-F]{64}$/),
+  })
+  .strict();
 const communityKeySchema = z
   .object({
     wrappedForUgc: z.string().min(1),
@@ -1103,6 +1108,71 @@ export const buildApp = async (
 
       try {
         return await complaints.reopenComplaint({
+          complaintId: request.params.id,
+        });
+      } catch (error) {
+        return ledgerErrorReply(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/complaints/:id/notes',
+    { preHandler: requireStaff() },
+    async (request, reply) => {
+      const staff = request.staff;
+      if (staff === undefined) {
+        reply.code(401);
+        return { error: 'missing token' };
+      }
+      if (staffOwnerRole(staff) !== 'ugc') {
+        reply.code(403);
+        return { error: 'forbidden' };
+      }
+      const parsed = complaintNoteSchema.safeParse(request.body);
+      if (!parsed.success) {
+        reply.code(400);
+        return { error: 'invalid request' };
+      }
+      const sealedBlobHash = normalizeBlobHash(parsed.data.sealedBlobHash);
+      if (!blobExists(resolvedBlobDir, sealedBlobHash)) {
+        reply.code(400);
+        return { error: 'note blob was not uploaded' };
+      }
+
+      try {
+        return await complaints.addNote({
+          complaintId: request.params.id,
+          sealedBlobHash,
+        });
+      } catch (error) {
+        return ledgerErrorReply(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/complaints/:id/notes',
+    async (request, reply) => {
+      const parsedQuery = universityQuerySchema.safeParse(request.query);
+      if (!parsedQuery.success) {
+        reply.code(400);
+        return { error: 'invalid query' };
+      }
+      const viewer = resolveViewer(
+        db,
+        request,
+        parsedQuery.data.university,
+        reply,
+      );
+      if (viewer === null) {
+        return reply;
+      }
+
+      try {
+        return await complaints.listNotes({
+          viewerRole: viewer.viewerRole,
+          universityId: viewer.universityId,
           complaintId: request.params.id,
         });
       } catch (error) {

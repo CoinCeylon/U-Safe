@@ -6,13 +6,16 @@ import {
 } from '@usafe/crypto';
 import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
 import type { Config } from './config.js';
 import { runMigrations } from './db/migrate.js';
 import { emailHash } from './services/roster.js';
+import { saveBlob } from './services/blobs.js';
 import { issueSession } from './services/staffAuth.js';
 import { TicketService } from './services/tickets.js';
 
@@ -320,24 +323,105 @@ describe('M047 complaint routes', () => {
     ]);
   });
 
-  it('returns 501 for UGC reopen until M079', async () => {
+  it('reopens a finished complaint for UGC staff and refuses the university (M079)', async () => {
     const ledger = new MockLedger(db);
     app = await buildApp(config, db, undefined, undefined, undefined, ledger);
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO ml_complaints (
+        id, university_id, category, urgency, staff_involved, owner_role,
+        payload_hash, payload_locator, created_at, deadline_at, status,
+        escalated, reopened, support_count, outcome_hash, last_updated_at
+      ) VALUES ('complaint-1', 'uni-1', 'verbal', 'normal', 0, 'university',
+        'payload-hash', NULL, ?, ?, 'finished', 0, 0, 0, 'outcome', ?)`,
+    ).run(now, now, now);
     const ugcStaffId = db
       .prepare(
         `INSERT INTO staff (university_id, role, address, public_key_jwk)
-         VALUES (NULL, 'ugc', 'ugc-1', NULL)`,
+         VALUES (NULL, 'ugc_officer', 'ugc-1', NULL)`,
       )
       .run().lastInsertRowid;
     const token = issueSession(db, Number(ugcStaffId));
+    const universityStaffId = db
+      .prepare(
+        `INSERT INTO staff (university_id, role, address, public_key_jwk)
+         VALUES ('uni-1', 'investigator', 'inv-1', NULL)`,
+      )
+      .run().lastInsertRowid;
+    const universityToken = issueSession(db, Number(universityStaffId));
+
+    const forbidden = await app.inject({
+      method: 'POST',
+      url: '/api/complaints/complaint-1/reopen',
+      headers: { authorization: `Bearer ${universityToken}` },
+    });
+    expect(forbidden.statusCode).toBe(403);
 
     const response = await app.inject({
       method: 'POST',
       url: '/api/complaints/complaint-1/reopen',
       headers: { authorization: `Bearer ${token}` },
     });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      complaintId: 'complaint-1',
+      reopened: true,
+    });
 
-    expect(response.statusCode).toBe(501);
+    const detail = await app.inject({
+      method: 'GET',
+      url: '/api/complaints/complaint-1?university=uni-1',
+    });
+    expect(detail.json<{ complaint: { reopened: boolean; status: string } }>().complaint)
+      .toMatchObject({ reopened: true, status: 'pending_investigation' });
+  });
+
+  it('records a sealed UGC note and lists it without the outcome blob (M079)', async () => {
+    const ledger = new MockLedger(db);
+    const blobDir = mkdtempSync(`${tmpdir()}/usafe-notes-`);
+    app = await buildApp(config, db, undefined, undefined, blobDir, ledger);
+    const now = new Date().toISOString();
+    const outcome = 'd'.repeat(64);
+    db.prepare(
+      `INSERT INTO ml_complaints (
+        id, university_id, category, urgency, staff_involved, owner_role,
+        payload_hash, payload_locator, created_at, deadline_at, status,
+        escalated, reopened, support_count, outcome_hash, outcome_locator, last_updated_at
+      ) VALUES ('complaint-1', 'uni-1', 'verbal', 'normal', 0, 'university',
+        'payload-hash', NULL, ?, ?, 'finished', 0, 0, 0, 'outcome', ?, ?)`,
+    ).run(now, now, outcome, now);
+    db.prepare(
+      `INSERT INTO ml_notes (complaint_id, sealed_blob_hash, at) VALUES ('complaint-1', ?, ?)`,
+    ).run(outcome, now);
+    const noteBytes = Buffer.from('sealed-note');
+    const noteHash = createHash('sha256').update(noteBytes).digest('hex');
+    saveBlob(db, blobDir, noteHash, noteBytes);
+    const ugcStaffId = db
+      .prepare(
+        `INSERT INTO staff (university_id, role, address, public_key_jwk)
+         VALUES (NULL, 'ugc_officer', 'ugc-1', NULL)`,
+      )
+      .run().lastInsertRowid;
+    const token = issueSession(db, Number(ugcStaffId));
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/complaints/complaint-1/notes',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { sealedBlobHash: noteHash },
+    });
+    expect(created.statusCode).toBe(200);
+
+    const listed = await app.inject({
+      method: 'GET',
+      url: '/api/complaints/complaint-1/notes?university=uni-1',
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(
+      listed.json<{ notes: Array<{ sealedBlobHash: string }> }>().notes.map(
+        (note) => note.sealedBlobHash,
+      ),
+    ).toEqual([noteHash]);
   });
 });
 

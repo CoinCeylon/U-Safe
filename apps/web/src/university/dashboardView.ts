@@ -17,6 +17,7 @@ export interface DashboardComplaint {
   urgency?: string;
   ownerRole?: string;
   escalated?: boolean;
+  reopened?: boolean;
   deadlineAt?: string;
 }
 
@@ -31,7 +32,7 @@ export interface DashboardFilters {
   overdueOnly: boolean;
 }
 
-export type DashboardSort = 'newest' | 'oldest' | 'supported' | 'deadline';
+export type DashboardSort = "newest" | "oldest" | "supported" | "deadline";
 
 export const DASHBOARD_PAGE_SIZE = 25;
 
@@ -44,7 +45,7 @@ export interface DashboardView {
 
 /** True when the university cannot see the payload because the UGC owns it. */
 export const isHandledByUgc = (complaint: DashboardComplaint): boolean =>
-  complaint.ownerRole === undefined || complaint.ownerRole === 'ugc';
+  complaint.ownerRole === undefined || complaint.ownerRole === "ugc";
 
 const timeOf = (iso: string): number => new Date(iso).getTime();
 
@@ -61,15 +62,15 @@ export const applyDashboardView = (
   pageSize: number = DASHBOARD_PAGE_SIZE,
 ): DashboardView => {
   const filtered = complaints.filter((complaint) => {
-    if (filters.status !== '' && complaint.status !== filters.status) {
+    if (filters.status !== "" && complaint.status !== filters.status) {
       return false;
     }
-    if (filters.category !== '' && complaint.category !== filters.category) {
+    if (filters.category !== "" && complaint.category !== filters.category) {
       return false;
     }
     // Redacted rows have no urgency or escalation data, so the urgency and
     // overdue filters exclude them rather than guess.
-    if (filters.urgency !== '' && complaint.urgency !== filters.urgency) {
+    if (filters.urgency !== "" && complaint.urgency !== filters.urgency) {
       return false;
     }
     if (filters.overdueOnly && complaint.escalated !== true) {
@@ -79,16 +80,16 @@ export const applyDashboardView = (
   });
 
   const sorted = [...filtered].sort((a, b) => {
-    if (sort === 'oldest') {
+    if (sort === "oldest") {
       return timeOf(a.createdAt) - timeOf(b.createdAt);
     }
-    if (sort === 'supported') {
+    if (sort === "supported") {
       return (
         b.supportCount - a.supportCount ||
         timeOf(b.createdAt) - timeOf(a.createdAt)
       );
     }
-    if (sort === 'deadline') {
+    if (sort === "deadline") {
       // Redacted rows have no deadline and sort last.
       if (a.deadlineAt === undefined) {
         return 1;
@@ -119,7 +120,7 @@ export const formatAge = (createdAt: string, now: number): string => {
   const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
   if (days < 1) {
     const hours = Math.floor(diffMs / (1000 * 60 * 60));
-    return hours === 0 ? 'just now' : `${hours}h ago`;
+    return hours === 0 ? "just now" : `${hours}h ago`;
   }
   return `${days}d ago`;
 };
@@ -133,12 +134,12 @@ export const formatDeadline = (
   status: string,
   now: number,
 ): string => {
-  if (deadlineAt === undefined || status === 'finished') {
-    return '—';
+  if (deadlineAt === undefined || status === "finished") {
+    return "—";
   }
   const diffMs = timeOf(deadlineAt) - now;
   if (diffMs <= 0) {
-    return 'Past due';
+    return "Past due";
   }
   const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
   const hours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));

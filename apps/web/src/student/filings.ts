@@ -14,8 +14,12 @@
 // The receipt never contains unwrapped evidence *content*, only keys and
 // public blob hashes.
 
-import { IndexedDbStorage, SecureStore, type SecureStore as Store } from '@usafe/crypto';
-import { getStudentSecret } from './unlock';
+import {
+  IndexedDbStorage,
+  SecureStore,
+  type SecureStore as Store,
+} from "@usafe/crypto";
+import { getStudentSecret } from "./unlock";
 
 export interface FilingEvidenceInfo {
   hash: string;
@@ -41,16 +45,18 @@ export interface FilingReceipt {
   lastStatus?: string;
   /** Set when the complaint was seen as escalated. */
   escalated?: boolean;
+  /** Set when the complaint was seen as reopened. */
+  reopened?: boolean;
 }
 
-const STORE_KEY = 'filings';
+const STORE_KEY = "filings";
 
 function openStore(): Store {
   const secret = getStudentSecret();
   if (secret === null) {
-    throw new Error('Student secret is not unlocked');
+    throw new Error("Student secret is not unlocked");
   }
-  return new SecureStore(secret, new IndexedDbStorage('usafe', 'student'));
+  return new SecureStore(secret, new IndexedDbStorage("usafe", "student"));
 }
 
 function parseReceipts(raw: string | null): FilingReceipt[] {
@@ -68,10 +74,10 @@ function parseReceipts(raw: string | null): FilingReceipt[] {
   }
   return parsed.filter(
     (entry): entry is FilingReceipt =>
-      typeof entry === 'object' &&
+      typeof entry === "object" &&
       entry !== null &&
-      typeof (entry as FilingReceipt).complaintId === 'string' &&
-      typeof (entry as FilingReceipt).filedAt === 'string',
+      typeof (entry as FilingReceipt).complaintId === "string" &&
+      typeof (entry as FilingReceipt).filedAt === "string",
   );
 }
 
@@ -101,7 +107,11 @@ export async function saveFilingReceipt(
  */
 export async function updateFilingStatus(
   complaintId: string,
-  patch: { lastStatus?: string; escalated?: boolean },
+  patch: {
+    lastStatus?: string;
+    escalated?: boolean;
+    reopened?: boolean;
+  },
   store?: Store,
 ): Promise<void> {
   const opened = store ?? openStore();
@@ -115,6 +125,9 @@ export async function updateFilingStatus(
   }
   if (patch.escalated !== undefined) {
     receipt.escalated = patch.escalated;
+  }
+  if (patch.reopened !== undefined) {
+    receipt.reopened = patch.reopened;
   }
   await opened.put(STORE_KEY, JSON.stringify(receipts));
 }
@@ -136,9 +149,10 @@ export function countFilingsInMonth(
 }
 
 /** Returns the receipts newest first (by filedAt). */
-export function sortReceiptsNewestFirst(receipts: FilingReceipt[]): FilingReceipt[] {
+export function sortReceiptsNewestFirst(
+  receipts: FilingReceipt[],
+): FilingReceipt[] {
   return [...receipts].sort(
-    (a, b) =>
-      new Date(b.filedAt).getTime() - new Date(a.filedAt).getTime(),
+    (a, b) => new Date(b.filedAt).getTime() - new Date(a.filedAt).getTime(),
   );
 }

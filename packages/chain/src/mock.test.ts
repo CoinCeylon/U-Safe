@@ -1281,6 +1281,127 @@ describe('MockLedger (M037)', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('reopenComplaint sets reopened and moves a finished complaint back (M079)', async () => {
+    const { db, dir } = newDb();
+    db.prepare(
+      `INSERT INTO universities (id, name, domain, enrollment_ceiling) VALUES (?, ?, ?, ?)`,
+    ).run('uni-1', 'Test University', 'test.ac.lk', 10);
+    const ledger = new MockLedger(db);
+    const insert = (
+      id: string,
+      status: string,
+    ): void => {
+      db.prepare(
+        `INSERT INTO ml_complaints (
+          id, university_id, category, urgency, staff_involved, owner_role,
+          payload_hash, payload_locator, created_at, deadline_at, status,
+          escalated, reopened, support_count, outcome_hash, last_updated_at
+        ) VALUES (?, 'uni-1', 'verbal', 'normal', 0, 'university',
+          'payload-hash', NULL, '2026-01-01T00:00:00.000Z',
+          '2026-01-08T00:00:00.000Z', ?, 0, 0, 0, 'outcome',
+          '2026-01-01T00:00:00.000Z')`,
+      ).run(id, status);
+    };
+    insert('finished-1', 'finished');
+    insert('open-1', 'not_started');
+
+    const reopened = await ledger.reopenComplaint({ complaintId: 'finished-1' });
+    expect(reopened).toEqual({ complaintId: 'finished-1', reopened: true });
+
+    const row = db
+      .prepare(`SELECT status, reopened FROM ml_complaints WHERE id = 'finished-1'`)
+      .get() as { status: string; reopened: number };
+    expect(row.status).toBe('pending_investigation');
+    expect(row.reopened).toBe(1);
+
+    const history = db
+      .prepare(
+        `SELECT status, actor_role FROM ml_history WHERE complaint_id = 'finished-1'`,
+      )
+      .all() as Array<{ status: string; actor_role: string }>;
+    expect(history).toEqual([
+      { status: 'pending_investigation', actor_role: 'ugc' },
+    ]);
+
+    const again = await ledger.reopenComplaint({ complaintId: 'finished-1' });
+    expect(again.reopened).toBe(true);
+    const historyAfter = db
+      .prepare(`SELECT COUNT(*) AS n FROM ml_history WHERE complaint_id = 'finished-1'`)
+      .get() as { n: number };
+    expect(historyAfter.n).toBe(1);
+
+    await expect(
+      ledger.reopenComplaint({ complaintId: 'open-1' }),
+    ).rejects.toThrow('only a finished complaint can be reopened');
+    await expect(
+      ledger.reopenComplaint({ complaintId: 'missing' }),
+    ).rejects.toThrow('complaint not found');
+
+    const listed = await ledger.getComplaint({
+      viewerRole: 'student',
+      universityId: 'uni-1',
+      complaintId: 'finished-1',
+    });
+    expect(listed.complaint).toMatchObject({ reopened: true });
+
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('addNote records a sealed locator and hides the outcome blob (M079)', async () => {
+    const { db, dir } = newDb();
+    db.prepare(
+      `INSERT INTO universities (id, name, domain, enrollment_ceiling) VALUES (?, ?, ?, ?)`,
+    ).run('uni-1', 'Test University', 'test.ac.lk', 10);
+    const ledger = new MockLedger(db);
+    const outcome = 'b'.repeat(64);
+    const note = 'c'.repeat(64);
+    db.prepare(
+      `INSERT INTO ml_complaints (
+        id, university_id, category, urgency, staff_involved, owner_role,
+        payload_hash, payload_locator, created_at, deadline_at, status,
+        escalated, reopened, support_count, outcome_hash, outcome_locator, last_updated_at
+      ) VALUES ('c-1', 'uni-1', 'verbal', 'normal', 0, 'university',
+        'payload-hash', NULL, '2026-01-01T00:00:00.000Z',
+        '2026-01-08T00:00:00.000Z', 'finished', 0, 0, 0, 'a', ?,
+        '2026-01-01T00:00:00.000Z')`,
+    ).run(outcome);
+    db.prepare(
+      `INSERT INTO ml_notes (complaint_id, sealed_blob_hash, at)
+       VALUES ('c-1', ?, '2026-01-02T00:00:00.000Z')`,
+    ).run(outcome);
+
+    const added = await ledger.addNote({
+      complaintId: 'c-1',
+      sealedBlobHash: note.toUpperCase(),
+    });
+    expect(added.sealedBlobHash).toBe(note);
+
+    const listed = await ledger.listNotes({
+      viewerRole: 'student',
+      universityId: 'uni-1',
+      complaintId: 'c-1',
+    });
+    expect(listed.notes.map((entry) => entry.sealedBlobHash)).toEqual([note]);
+
+    await expect(
+      ledger.addNote({ complaintId: 'c-1', sealedBlobHash: note }),
+    ).rejects.toThrow('note already recorded');
+    await expect(
+      ledger.addNote({ complaintId: 'c-1', sealedBlobHash: outcome }),
+    ).rejects.toThrow('sealed blob is the outcome, not a note');
+    await expect(
+      ledger.listNotes({
+        viewerRole: 'student',
+        universityId: 'uni-2',
+        complaintId: 'c-1',
+      }),
+    ).rejects.toThrow('viewer cannot access this complaint');
+
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it('updateStatus rejects skipping states and finishing without outcome', async () => {
     const yearMonth = new Date().toISOString().slice(0, 7);
     const { db, dir } = newDb();

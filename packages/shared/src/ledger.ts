@@ -279,6 +279,75 @@ export const reopenComplaintResultSchema = z
   .strict() satisfies z.ZodType<ReopenComplaintResult>;
 
 // ---------------------------------------------------------------------------
+// UGC notes (sealed blob locators only — never plaintext)
+// ---------------------------------------------------------------------------
+
+export interface AddComplaintNoteInput {
+  complaintId: string;
+  /** SHA-256 hex of the community-key-sealed note blob already in the blob store. */
+  sealedBlobHash: string;
+}
+
+export interface AddComplaintNoteResult {
+  complaintId: string;
+  sealedBlobHash: string;
+  at: string;
+}
+
+export interface ComplaintNote {
+  complaintId: string;
+  sealedBlobHash: string;
+  at: string;
+}
+
+export interface ListComplaintNotesInput {
+  viewerRole: ComplaintViewerRole;
+  universityId?: string;
+  complaintId: string;
+}
+
+export interface ListComplaintNotesResult {
+  notes: ComplaintNote[];
+}
+
+export const addComplaintNoteInputSchema = z
+  .object({
+    complaintId: z.string().min(1),
+    sealedBlobHash: z.string().regex(/^[0-9a-fA-F]{64}$/),
+  })
+  .strict() satisfies z.ZodType<AddComplaintNoteInput>;
+
+export const addComplaintNoteResultSchema = z
+  .object({
+    complaintId: z.string().min(1),
+    sealedBlobHash: z.string().min(1),
+    at: z.string().datetime(),
+  })
+  .strict() satisfies z.ZodType<AddComplaintNoteResult>;
+
+export const listComplaintNotesInputSchema = z
+  .object({
+    viewerRole: z.enum(['student', 'university', 'ugc']),
+    universityId: z.string().min(1).optional(),
+    complaintId: z.string().min(1),
+  })
+  .strict() satisfies z.ZodType<ListComplaintNotesInput>;
+
+export const complaintNoteSchema = z
+  .object({
+    complaintId: z.string().min(1),
+    sealedBlobHash: z.string().min(1),
+    at: z.string().datetime(),
+  })
+  .strict() satisfies z.ZodType<ComplaintNote>;
+
+export const listComplaintNotesResultSchema = z
+  .object({
+    notes: z.array(complaintNoteSchema),
+  })
+  .strict() satisfies z.ZodType<ListComplaintNotesResult>;
+
+// ---------------------------------------------------------------------------
 // List complaints
 // ---------------------------------------------------------------------------
 

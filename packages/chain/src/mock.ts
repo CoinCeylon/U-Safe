@@ -42,10 +42,16 @@ import type {
   HistoryActorRole,
   ListComplaintsFilter,
   ListComplaintsResult,
+  AddComplaintNoteInput,
+  AddComplaintNoteResult,
+  ListComplaintNotesInput,
+  ListComplaintNotesResult,
   MarkEscalatedInput,
   MarkEscalatedResult,
   MembershipProof,
   OwnerRole,
+  ReopenComplaintInput,
+  ReopenComplaintResult,
   RedactedComplaintRecord,
   Status,
   StatsBreakdown,
@@ -745,8 +751,120 @@ export class MockLedger implements LedgerAdapter {
 
     return { complaintId: input.complaintId, escalated: true };
   }
-  reopenComplaint(): Promise<import('@usafe/shared').ReopenComplaintResult> {
-    throw new Error('reopenComplaint is not yet implemented (M079)');
+  async reopenComplaint(
+    input: ReopenComplaintInput,
+  ): Promise<ReopenComplaintResult> {
+    await Promise.resolve();
+    const complaint = this.getComplaintRow(input.complaintId);
+    if (complaint === undefined) {
+      throw new Error('complaint not found');
+    }
+
+    // A second click after a successful reopen must not append another
+    // history row. A later finish can be reopened again.
+    if (complaint.reopened === 1 && complaint.status === 'pending_investigation') {
+      return { complaintId: input.complaintId, reopened: true };
+    }
+    if (complaint.status !== 'finished') {
+      throw new Error('only a finished complaint can be reopened');
+    }
+
+    const now = new Date().toISOString();
+    const transaction = this.db.transaction(() => {
+      this.db
+        .prepare(
+          `UPDATE ml_complaints
+           SET reopened = 1, status = 'pending_investigation', last_updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(now, input.complaintId);
+      this.db
+        .prepare(
+          `INSERT INTO ml_history (complaint_id, status, at, actor_role, note_hash)
+           VALUES (?, 'pending_investigation', ?, 'ugc', NULL)`,
+        )
+        .run(input.complaintId, now);
+    });
+    transaction();
+
+    this.publishEvent({ type: 'complaint.status', id: input.complaintId });
+    return { complaintId: input.complaintId, reopened: true };
+  }
+
+  async addNote(input: AddComplaintNoteInput): Promise<AddComplaintNoteResult> {
+    await Promise.resolve();
+    const complaint = this.getComplaintRow(input.complaintId);
+    if (complaint === undefined) {
+      throw new Error('complaint not found');
+    }
+    const sealedBlobHash = input.sealedBlobHash.toLowerCase();
+    if (
+      complaint.outcome_locator !== null &&
+      complaint.outcome_locator.toLowerCase() === sealedBlobHash
+    ) {
+      throw new Error('sealed blob is the outcome, not a note');
+    }
+    const existing = this.db
+      .prepare(
+        `SELECT 1 AS found FROM ml_notes
+         WHERE complaint_id = ? AND sealed_blob_hash = ?`,
+      )
+      .get(input.complaintId, sealedBlobHash) as { found: number } | undefined;
+    if (existing !== undefined) {
+      throw new Error('note already recorded');
+    }
+
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO ml_notes (complaint_id, sealed_blob_hash, at)
+         VALUES (?, ?, ?)`,
+      )
+      .run(input.complaintId, sealedBlobHash, now);
+    this.publishEvent({ type: 'complaint.noted', id: input.complaintId });
+    return {
+      complaintId: input.complaintId,
+      sealedBlobHash,
+      at: now,
+    };
+  }
+
+  listNotes(input: ListComplaintNotesInput): Promise<ListComplaintNotesResult> {
+    const universityId = this.resolveViewerUniversity(
+      input.viewerRole,
+      input.universityId,
+    );
+    const complaint = this.getComplaintRow(input.complaintId);
+    if (complaint === undefined) {
+      return Promise.reject(new Error('complaint not found'));
+    }
+    if (universityId !== null && complaint.university_id !== universityId) {
+      return Promise.reject(
+        new LedgerAuthorizationError('viewer cannot access this complaint'),
+      );
+    }
+
+    const outcomeLocator = complaint.outcome_locator?.toLowerCase() ?? null;
+    const rows = this.db
+      .prepare(
+        `SELECT complaint_id, sealed_blob_hash, at
+         FROM ml_notes WHERE complaint_id = ? ORDER BY at ASC, sealed_blob_hash ASC`,
+      )
+      .all(input.complaintId) as Array<{
+      complaint_id: string;
+      sealed_blob_hash: string;
+      at: string;
+    }>;
+
+    return Promise.resolve({
+      notes: rows
+        .filter((row) => row.sealed_blob_hash.toLowerCase() !== outcomeLocator)
+        .map((row) => ({
+          complaintId: row.complaint_id,
+          sealedBlobHash: row.sealed_blob_hash,
+          at: row.at,
+        })),
+    });
   }
   listComplaints(
     filter: ListComplaintsFilter,
