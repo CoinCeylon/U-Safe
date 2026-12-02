@@ -568,6 +568,26 @@ fixing agent did not commit anything; all changes are left for human review.
   informational badge; M118 turns it into a real alert with an `alerted`
   flag. The list needs no decryption key: rows carry only record fields,
   never complaint text.
+- M078: the UGC reads complaint payloads through a new officer-only route
+  `GET /api/ugc/universities/:id/community-key` that serves the stored
+  `community_key_wrapped_for_ugc` base64 copy. The server can never unwrap
+  it; the browser unwraps with the shared UGC private key
+  (`apps/web/src/ugc/payloadOpen.ts`). UGC-owned complaints skip that route
+  entirely and recover the per-complaint AES key from the envelope's
+  `sealedKeyWrapped`. `openUgcComplaintPayload` returns the unwrapped
+  community key for normal complaints so the outcome message (sealed with
+  the community key, M068) reuses it; a UGC-only outcome that cannot be
+  opened falls back to the plain "Outcome recorded." note (M080 defines the
+  dual-sealed outcome).
+- M078: evidence per-file keys use `wrappedKeys.ugc`, which the manifest
+  always carries — including on staff-involved complaints where the
+  university copy is absent — so the UGC detail page reuses the M067
+  evidence helpers (`university/evidenceCrypto.ts`) unchanged, with the UGC
+  private key and the same "Integrity verified" tick. The escalation reason
+  is rendered from the record (deadline lapsed, pinned on the list); the
+  UGC notes section shows an empty state until the M079 flow records notes.
+  The M077 list rows now link to `#/complaints/:id`, and the detail route
+  requires the shared UGC key because it decrypts content.
 
 
 - M067: the university detail page reads the `SealedEnvelope` written by the

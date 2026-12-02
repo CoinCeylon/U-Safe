@@ -346,7 +346,12 @@ const renderTable = (
 
     const idCell = document.createElement('td');
     idCell.className = 'whitespace-nowrap px-3 py-2 font-medium text-slate-900';
-    idCell.textContent = complaint.id;
+    // The M078 detail page opens both normal and UGC-owned complaints.
+    const link = document.createElement('a');
+    link.href = `#/complaints/${encodeURIComponent(complaint.id)}`;
+    link.className = 'text-primary underline';
+    link.textContent = complaint.id;
+    idCell.append(link);
     row.append(idCell);
 
     const textCell = (value: string): HTMLTableCellElement => {

@@ -14,6 +14,7 @@ import { renderUgcActions } from './actions';
 import { renderUgcUniversities } from './universities';
 import { renderUgcSummary } from './summary';
 import { renderUgcComplaints } from './complaints';
+import { renderUgcComplaintDetail } from './detail';
 import { clearLoadedUgcKey, getLoadedUgcKey } from './ugcKeys';
 
 const UGC_SESSION_KEY = 'usafe.ugc.session';
@@ -138,6 +139,21 @@ router.register('/complaints', () =>
     section.textContent = 'Loading complaints…';
     void renderUgcComplaints(section, officer);
   }, false),
+);
+
+router.register('/complaints/:id', (params) =>
+  requireOfficer((section, officer) => {
+    const complaintId = params.id ?? '';
+    if (complaintId === '') {
+      router.navigate('/complaints');
+      return;
+    }
+    section.textContent = 'Loading complaint…';
+    void renderUgcComplaintDetail(section, {
+      session: officer,
+      complaintId,
+    });
+  }, true),
 );
 
 router.register('/keys', () => keySetupView());
