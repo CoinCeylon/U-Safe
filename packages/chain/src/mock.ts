@@ -1,4 +1,4 @@
-import type Database from 'better-sqlite3';
+import type Database from "better-sqlite3";
 import {
   bucketCount,
   computeZeroNodes,
@@ -7,7 +7,7 @@ import {
   Sha256Adapter,
   type MockProofData,
   verifyMembershipMock,
-} from '@usafe/crypto';
+} from "@usafe/crypto";
 import {
   CATEGORIES,
   DEMO_SLA_SECONDS,
@@ -17,7 +17,7 @@ import {
   STATUSES,
   URGENT_DEADLINE_SECONDS,
   URGENCIES,
-} from '@usafe/shared';
+} from "@usafe/shared";
 import type {
   Category,
   ComplaintListItem,
@@ -60,10 +60,10 @@ import type {
   Urgency,
   UpdateStatusInput,
   UpdateStatusResult,
-} from '@usafe/shared';
-import { LedgerAdapter, LedgerAuthorizationError } from './ledger.js';
+} from "@usafe/shared";
+import { LedgerAdapter, LedgerAuthorizationError } from "./ledger.js";
 
-const toHex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
+const toHex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
 
 type TreeEntry = {
   tree: MerkleTree;
@@ -80,6 +80,7 @@ type ComplaintRow = {
   payload_hash: string;
   payload_locator: string | null;
   outcome_locator: string | null;
+  outcome_locator_ugc: string | null;
   created_at: string;
   deadline_at: string;
   status: string;
@@ -113,7 +114,10 @@ export class MockLedger implements LedgerAdapter {
   ) {
     this.db = db;
     this.publish = options?.publish ?? (() => {});
-    this.zeroNodesPromise = computeZeroNodes(MERKLE_TREE_DEPTH, this.hashAdapter);
+    this.zeroNodesPromise = computeZeroNodes(
+      MERKLE_TREE_DEPTH,
+      this.hashAdapter,
+    );
   }
 
   private publishEvent(event: { type: string; id: string }): void {
@@ -143,32 +147,32 @@ export class MockLedger implements LedgerAdapter {
       throw new Error(`unknown university: ${input.universityId}`);
     }
     // M075: a suspended university cannot accept new enrollments.
-    if (university.status !== 'active') {
-      throw new Error('university is suspended');
+    if (university.status !== "active") {
+      throw new Error("university is suspended");
     }
     const epoch = this.currentEpochNumber(input.universityId);
     if (epoch === null) {
       throw new Error(`unknown university: ${input.universityId}`);
     }
 
-    const commitmentBytes = Buffer.from(input.commitment, 'hex');
+    const commitmentBytes = Buffer.from(input.commitment, "hex");
     if (commitmentBytes.length !== 32) {
-      throw new Error('commitment must be a 32-byte hex value');
+      throw new Error("commitment must be a 32-byte hex value");
     }
 
     const existing = this.getLeavesInternal(input.universityId);
     if (existing.includes(input.commitment)) {
-      throw new Error('duplicate commitment');
+      throw new Error("duplicate commitment");
     }
 
     if (existing.length >= university.enrollmentCeiling) {
-      throw new Error('enrollment ceiling reached');
+      throw new Error("enrollment ceiling reached");
     }
 
     const zeroNodes = await this.zeroNodesPromise;
     const tree = new MerkleTree(MERKLE_TREE_DEPTH, this.hashAdapter, zeroNodes);
     for (const hex of existing) {
-      await tree.insert(Buffer.from(hex, 'hex'));
+      await tree.insert(Buffer.from(hex, "hex"));
     }
 
     const leafIndex = await tree.insert(commitmentBytes);
@@ -186,21 +190,21 @@ export class MockLedger implements LedgerAdapter {
     return {
       receipt: {
         leafIndex,
-        path: proof.map((sibling) => Buffer.from(sibling).toString('hex')),
+        path: proof.map((sibling) => Buffer.from(sibling).toString("hex")),
         root: toHex(root),
       },
       commit: () => {
         // Re-check under the caller's transaction: another request may have
         // enrolled between prepareEnrollment and commit.
         if (this.currentEpochNumber(input.universityId) !== epoch) {
-          throw new Error('enrollment epoch changed, please retry');
+          throw new Error("enrollment epoch changed, please retry");
         }
         const current = this.getLeavesInternal(input.universityId);
         if (current.includes(input.commitment)) {
-          throw new Error('duplicate commitment');
+          throw new Error("duplicate commitment");
         }
         if (current.length !== leafIndex) {
-          throw new Error('enrollment state changed, please retry');
+          throw new Error("enrollment state changed, please retry");
         }
         insertLeaf.run(input.universityId, epoch, leafIndex, input.commitment);
         insertRoot.run(input.universityId, epoch, toHex(root), now);
@@ -351,9 +355,7 @@ export class MockLedger implements LedgerAdapter {
    * is within the grace window, the Merkle path is valid, and the nullifier
    * has not been used before. Does not persist anything from the proof.
    */
-  async verifyMembershipMock(
-    proof: MembershipProof,
-  ): Promise<boolean> {
+  async verifyMembershipMock(proof: MembershipProof): Promise<boolean> {
     const { roots } = await this.getRoots({ universityId: proof.universityId });
 
     // Cryptographic validity only. Nullifier reuse is action-specific: the
@@ -372,7 +374,7 @@ export class MockLedger implements LedgerAdapter {
       return false;
     }
 
-    if (typeof data.commitment !== 'string') {
+    if (typeof data.commitment !== "string") {
       return false;
     }
     const now = new Date().toISOString();
@@ -392,7 +394,11 @@ export class MockLedger implements LedgerAdapter {
       const leafIndex = leaves.indexOf(data.commitment);
       if (
         leafIndex >= 0 &&
-        (await verifyMembershipMock(proof, { roots, usedNullifiers, leafIndex }))
+        (await verifyMembershipMock(proof, {
+          roots,
+          usedNullifiers,
+          leafIndex,
+        }))
       ) {
         return true;
       }
@@ -404,13 +410,11 @@ export class MockLedger implements LedgerAdapter {
   // File a complaint (M039)
   // ------------------------------------------------------------------
 
-  async fileComplaint(
-    input: FileComplaintInput,
-  ): Promise<FileComplaintResult> {
+  async fileComplaint(input: FileComplaintInput): Promise<FileComplaintResult> {
     // 0. The proof must belong to the same university the complaint is filed
     //    against; the commitment is looked up in that university's leaves.
     if (input.proof.universityId !== input.universityId) {
-      throw new Error('proof university does not match complaint university');
+      throw new Error("proof university does not match complaint university");
     }
 
     // 1. Reject a reused filing nullifier first, so the client can tell a
@@ -421,34 +425,36 @@ export class MockLedger implements LedgerAdapter {
       )
       .get(input.proof.nullifier) as { value: string } | undefined;
     if (existing !== undefined) {
-      throw new Error('filing nullifier already used');
+      throw new Error("filing nullifier already used");
     }
 
     // 2. Verify the membership proof (root in grace window, valid Merkle path,
     //    nullifier bound to the commitment and context, not already used).
     const proofValid = await this.verifyMembershipMock(input.proof);
     if (!proofValid) {
-      throw new Error('invalid membership proof');
+      throw new Error("invalid membership proof");
     }
 
     // M075: a suspended university cannot accept new complaints.
     const university = this.getUniversity(input.universityId);
     if (university === null) {
-      throw new Error('unknown university');
+      throw new Error("unknown university");
     }
-    if (university.status !== 'active') {
-      throw new Error('university is suspended');
+    if (university.status !== "active") {
+      throw new Error("university is suspended");
     }
 
     // 3. Parse the proof data to extract the filing context.
     const data = JSON.parse(input.proof.data) as MockProofData;
-    const contextParts = data.context.split('|');
-    if (contextParts[0] !== 'file' || contextParts.length !== 3) {
-      throw new Error('proof context must be a filing context: file|<yearMonth>|<slot>');
+    const contextParts = data.context.split("|");
+    if (contextParts[0] !== "file" || contextParts.length !== 3) {
+      throw new Error(
+        "proof context must be a filing context: file|<yearMonth>|<slot>",
+      );
     }
     const slot = Number(contextParts[2]);
     if (slot !== 0 && slot !== 1) {
-      throw new Error('filing slot must be 0 or 1');
+      throw new Error("filing slot must be 0 or 1");
     }
 
     // The month is part of the nullifier input, so the server must enforce it
@@ -457,7 +463,7 @@ export class MockLedger implements LedgerAdapter {
     const yearMonth = contextParts[1];
     const currentYearMonth = new Date().toISOString().slice(0, 7);
     if (yearMonth === undefined || yearMonth !== currentYearMonth) {
-      throw new Error('filing context month is not the current month');
+      throw new Error("filing context month is not the current month");
     }
 
     // 4. With only two slots (0 and 1) per year-month, a third filing would
@@ -469,7 +475,7 @@ export class MockLedger implements LedgerAdapter {
     let deadlineSeconds: number;
     if (DEMO_SLA_SECONDS !== undefined && DEMO_SLA_SECONDS !== null) {
       deadlineSeconds = DEMO_SLA_SECONDS;
-    } else if (input.urgency === 'urgent') {
+    } else if (input.urgency === "urgent") {
       deadlineSeconds = URGENT_DEADLINE_SECONDS;
     } else {
       deadlineSeconds = NORMAL_DEADLINE_SECONDS;
@@ -478,7 +484,7 @@ export class MockLedger implements LedgerAdapter {
     const deadlineAt = new Date(now + deadlineSeconds * 1000).toISOString();
 
     // 6. Determine owner role: staff-involved complaints are owned by the UGC.
-    const ownerRole = input.staffInvolved ? 'ugc' : 'university';
+    const ownerRole = input.staffInvolved ? "ugc" : "university";
 
     // 7. Store the complaint record, the first history row, and the nullifier
     //    in a single transaction.
@@ -497,20 +503,20 @@ export class MockLedger implements LedgerAdapter {
       INSERT INTO ml_nullifiers (kind, value) VALUES ('filing', ?)
     `);
 
-    let id = '';
+    let id = "";
     const transaction = this.db.transaction(() => {
       // Assign a sequential id from a dedicated sequence row inside the same
       // transaction as the insert (M039).
       const sequence = this.db
-        .prepare('SELECT next_value FROM ml_complaint_sequence WHERE id = 1')
+        .prepare("SELECT next_value FROM ml_complaint_sequence WHERE id = 1")
         .get() as { next_value: number } | undefined;
       if (sequence === undefined) {
-        throw new Error('complaint id sequence is missing');
+        throw new Error("complaint id sequence is missing");
       }
       const nextValue = Number(sequence.next_value);
-      id = `c-${String(nextValue).padStart(6, '0')}`;
+      id = `c-${String(nextValue).padStart(6, "0")}`;
       this.db
-        .prepare('UPDATE ml_complaint_sequence SET next_value = ? WHERE id = 1')
+        .prepare("UPDATE ml_complaint_sequence SET next_value = ? WHERE id = 1")
         .run(nextValue + 1);
 
       insertComplaint.run(
@@ -532,7 +538,7 @@ export class MockLedger implements LedgerAdapter {
     transaction();
 
     // Live feeds listen for complaint.created (M054).
-    this.publishEvent({ type: 'complaint.created', id });
+    this.publishEvent({ type: "complaint.created", id });
 
     return { id };
   }
@@ -552,42 +558,42 @@ export class MockLedger implements LedgerAdapter {
       )
       .get(input.proof.nullifier) as { value: string } | undefined;
     if (existing !== undefined) {
-      throw new Error('support nullifier already used');
+      throw new Error("support nullifier already used");
     }
 
     // 2. Verify the membership proof (root in grace window, valid Merkle path,
     //    nullifier bound to commitment + context, not already used).
     const proofValid = await this.verifyMembershipMock(input.proof);
     if (!proofValid) {
-      throw new Error('invalid membership proof');
+      throw new Error("invalid membership proof");
     }
 
     // 3. Parse the proof data to extract the support context.
     const data = JSON.parse(input.proof.data) as MockProofData;
-    const contextParts = data.context.split('|');
-    if (contextParts[0] !== 'support' || contextParts.length !== 2) {
+    const contextParts = data.context.split("|");
+    if (contextParts[0] !== "support" || contextParts.length !== 2) {
       throw new Error(
-        'proof context must be a support context: support|<complaintId>',
+        "proof context must be a support context: support|<complaintId>",
       );
     }
     const complaintId = contextParts[1];
     if (complaintId === undefined || complaintId !== input.complaintId) {
       throw new Error(
-        'proof context must be a support context: support|<complaintId>',
+        "proof context must be a support context: support|<complaintId>",
       );
     }
 
     // 3. Look up the complaint.
     const complaint = this.db
-      .prepare('SELECT * FROM ml_complaints WHERE id = ?')
+      .prepare("SELECT * FROM ml_complaints WHERE id = ?")
       .get(complaintId) as Record<string, unknown> | undefined;
     if (complaint === undefined) {
-      throw new Error('complaint not found');
+      throw new Error("complaint not found");
     }
 
     // 4. Verify that the proof's university matches the complaint's university.
     if (input.proof.universityId !== complaint.university_id) {
-      throw new Error('proof university does not match complaint university');
+      throw new Error("proof university does not match complaint university");
     }
 
     // 6. Increment supportCount atomically and record the nullifier.
@@ -610,9 +616,9 @@ export class MockLedger implements LedgerAdapter {
 
     // 7. Read back the new support count and publish an event.
     const updated = this.db
-      .prepare('SELECT support_count FROM ml_complaints WHERE id = ?')
+      .prepare("SELECT support_count FROM ml_complaints WHERE id = ?")
       .get(complaintId) as { support_count: number };
-    this.publishEvent({ type: 'complaint.supported', id: complaintId });
+    this.publishEvent({ type: "complaint.supported", id: complaintId });
 
     return { supportCount: updated.support_count };
   }
@@ -621,16 +627,14 @@ export class MockLedger implements LedgerAdapter {
   // Update status (M041)
   // ------------------------------------------------------------------
 
-  async updateStatus(
-    input: UpdateStatusInput,
-  ): Promise<UpdateStatusResult> {
+  async updateStatus(input: UpdateStatusInput): Promise<UpdateStatusResult> {
     await Promise.resolve();
     // 1. Look up the complaint.
     const complaint = this.db
-      .prepare('SELECT * FROM ml_complaints WHERE id = ?')
+      .prepare("SELECT * FROM ml_complaints WHERE id = ?")
       .get(input.complaintId) as Record<string, unknown> | undefined;
     if (complaint === undefined) {
-      throw new Error('complaint not found');
+      throw new Error("complaint not found");
     }
 
     // 2. Only the owner role may change the status. The caller's role must
@@ -638,7 +642,7 @@ export class MockLedger implements LedgerAdapter {
     //    touch a UGC-owned complaint and vice versa.
     if (input.ownerRole !== complaint.owner_role) {
       throw new LedgerAuthorizationError(
-        'insufficient role to update this complaint',
+        "insufficient role to update this complaint",
       );
     }
 
@@ -651,52 +655,67 @@ export class MockLedger implements LedgerAdapter {
     const current = String(complaint.status);
     const next = input.newStatus;
     if (!(current in order) || !(next in order)) {
-      throw new Error('invalid status');
+      throw new Error("invalid status");
     }
     if (order[next]! !== order[current]! + 1) {
-      throw new Error('status can only move forward');
+      throw new Error("status can only move forward");
     }
 
     // 4. Finished requires a non-empty outcomeHash.
-    if (next === 'finished' && (!input.outcomeHash || input.outcomeHash === '')) {
-      throw new Error('finished requires a non-empty outcomeHash');
+    if (
+      next === "finished" &&
+      (!input.outcomeHash || input.outcomeHash === "")
+    ) {
+      throw new Error("finished requires a non-empty outcomeHash");
     }
 
     // 5. Store the status change and append a history row. When finishing,
     //    the outcome hash is recorded and, when the portal uploaded one
-    //    (M068), the sealed outcome blob locator goes into ml_notes; the
+    //    (M068/M080), the sealed outcome blob locators go into ml_notes; the
     //    outcome text itself never touches the ledger.
     const now = new Date().toISOString();
-    const outcomeHash = next === 'finished' ? input.outcomeHash : null;
+    const outcomeHash = next === "finished" ? input.outcomeHash : null;
     const outcomeLocator =
-      next === 'finished' ? (input.outcomeLocator ?? null) : null;
+      next === "finished" ? (input.outcomeLocator ?? null) : null;
+    const outcomeLocatorUgc =
+      next === "finished" ? (input.outcomeLocatorUgc ?? null) : null;
     const transaction = this.db.transaction(() => {
       this.db
         .prepare(
           `UPDATE ml_complaints
-           SET status = ?, outcome_hash = ?, outcome_locator = ?, last_updated_at = ?
+           SET status = ?, outcome_hash = ?, outcome_locator = ?,
+               outcome_locator_ugc = ?, last_updated_at = ?
            WHERE id = ?`,
         )
-        .run(next, outcomeHash, outcomeLocator, now, input.complaintId);
+        .run(
+          next,
+          outcomeHash,
+          outcomeLocator,
+          outcomeLocatorUgc,
+          now,
+          input.complaintId,
+        );
       this.db
         .prepare(
           `INSERT INTO ml_history (complaint_id, status, at, actor_role, note_hash)
            VALUES (?, ?, ?, ?, NULL)`,
         )
         .run(input.complaintId, next, now, input.ownerRole);
-      if (outcomeLocator !== null) {
+      for (const locator of [outcomeLocator, outcomeLocatorUgc].filter(
+        (l): l is string => l !== null,
+      )) {
         this.db
           .prepare(
             `INSERT INTO ml_notes (complaint_id, sealed_blob_hash, at)
              VALUES (?, ?, ?)`,
           )
-          .run(input.complaintId, outcomeLocator, now);
+          .run(input.complaintId, locator, now);
       }
     });
     transaction();
 
     // 6. Publish an event.
-    this.publishEvent({ type: 'complaint.status', id: input.complaintId });
+    this.publishEvent({ type: "complaint.status", id: input.complaintId });
 
     return { complaintId: input.complaintId, status: next };
   }
@@ -704,16 +723,14 @@ export class MockLedger implements LedgerAdapter {
   // ------------------------------------------------------------------
   // Not yet implemented (M043-M047)
   // ------------------------------------------------------------------
-  async markEscalated(
-    input: MarkEscalatedInput,
-  ): Promise<MarkEscalatedResult> {
+  async markEscalated(input: MarkEscalatedInput): Promise<MarkEscalatedResult> {
     await Promise.resolve();
     // 1. Look up the complaint.
     const complaint = this.db
-      .prepare('SELECT * FROM ml_complaints WHERE id = ?')
+      .prepare("SELECT * FROM ml_complaints WHERE id = ?")
       .get(input.complaintId) as Record<string, unknown> | undefined;
     if (complaint === undefined) {
-      throw new Error('complaint not found');
+      throw new Error("complaint not found");
     }
 
     const status = String(complaint.status);
@@ -727,7 +744,7 @@ export class MockLedger implements LedgerAdapter {
     }
 
     // 3. Only escalate complaints that are still not_started and past their deadline.
-    if (status !== 'not_started' || deadlineAt > now) {
+    if (status !== "not_started" || deadlineAt > now) {
       return { complaintId: input.complaintId, escalated: false };
     }
 
@@ -747,7 +764,7 @@ export class MockLedger implements LedgerAdapter {
     });
     transaction();
 
-    this.publishEvent({ type: 'complaint.escalated', id: input.complaintId });
+    this.publishEvent({ type: "complaint.escalated", id: input.complaintId });
 
     return { complaintId: input.complaintId, escalated: true };
   }
@@ -757,16 +774,19 @@ export class MockLedger implements LedgerAdapter {
     await Promise.resolve();
     const complaint = this.getComplaintRow(input.complaintId);
     if (complaint === undefined) {
-      throw new Error('complaint not found');
+      throw new Error("complaint not found");
     }
 
     // A second click after a successful reopen must not append another
     // history row. A later finish can be reopened again.
-    if (complaint.reopened === 1 && complaint.status === 'pending_investigation') {
+    if (
+      complaint.reopened === 1 &&
+      complaint.status === "pending_investigation"
+    ) {
       return { complaintId: input.complaintId, reopened: true };
     }
-    if (complaint.status !== 'finished') {
-      throw new Error('only a finished complaint can be reopened');
+    if (complaint.status !== "finished") {
+      throw new Error("only a finished complaint can be reopened");
     }
 
     const now = new Date().toISOString();
@@ -787,7 +807,7 @@ export class MockLedger implements LedgerAdapter {
     });
     transaction();
 
-    this.publishEvent({ type: 'complaint.status', id: input.complaintId });
+    this.publishEvent({ type: "complaint.status", id: input.complaintId });
     return { complaintId: input.complaintId, reopened: true };
   }
 
@@ -795,14 +815,16 @@ export class MockLedger implements LedgerAdapter {
     await Promise.resolve();
     const complaint = this.getComplaintRow(input.complaintId);
     if (complaint === undefined) {
-      throw new Error('complaint not found');
+      throw new Error("complaint not found");
     }
     const sealedBlobHash = input.sealedBlobHash.toLowerCase();
-    if (
-      complaint.outcome_locator !== null &&
-      complaint.outcome_locator.toLowerCase() === sealedBlobHash
-    ) {
-      throw new Error('sealed blob is the outcome, not a note');
+    for (const locator of [
+      complaint.outcome_locator,
+      complaint.outcome_locator_ugc,
+    ]) {
+      if (locator !== null && locator.toLowerCase() === sealedBlobHash) {
+        throw new Error("sealed blob is the outcome, not a note");
+      }
     }
     const existing = this.db
       .prepare(
@@ -811,7 +833,7 @@ export class MockLedger implements LedgerAdapter {
       )
       .get(input.complaintId, sealedBlobHash) as { found: number } | undefined;
     if (existing !== undefined) {
-      throw new Error('note already recorded');
+      throw new Error("note already recorded");
     }
 
     const now = new Date().toISOString();
@@ -821,7 +843,7 @@ export class MockLedger implements LedgerAdapter {
          VALUES (?, ?, ?)`,
       )
       .run(input.complaintId, sealedBlobHash, now);
-    this.publishEvent({ type: 'complaint.noted', id: input.complaintId });
+    this.publishEvent({ type: "complaint.noted", id: input.complaintId });
     return {
       complaintId: input.complaintId,
       sealedBlobHash,
@@ -836,15 +858,18 @@ export class MockLedger implements LedgerAdapter {
     );
     const complaint = this.getComplaintRow(input.complaintId);
     if (complaint === undefined) {
-      return Promise.reject(new Error('complaint not found'));
+      return Promise.reject(new Error("complaint not found"));
     }
     if (universityId !== null && complaint.university_id !== universityId) {
       return Promise.reject(
-        new LedgerAuthorizationError('viewer cannot access this complaint'),
+        new LedgerAuthorizationError("viewer cannot access this complaint"),
       );
     }
 
-    const outcomeLocator = complaint.outcome_locator?.toLowerCase() ?? null;
+    const outcomeLocators = [
+      complaint.outcome_locator?.toLowerCase(),
+      complaint.outcome_locator_ugc?.toLowerCase(),
+    ].filter((l): l is string => l !== null);
     const rows = this.db
       .prepare(
         `SELECT complaint_id, sealed_blob_hash, at
@@ -858,7 +883,10 @@ export class MockLedger implements LedgerAdapter {
 
     return Promise.resolve({
       notes: rows
-        .filter((row) => row.sealed_blob_hash.toLowerCase() !== outcomeLocator)
+        .filter(
+          (row) =>
+            !outcomeLocators.includes(row.sealed_blob_hash.toLowerCase()),
+        )
         .map((row) => ({
           complaintId: row.complaint_id,
           sealedBlobHash: row.sealed_blob_hash,
@@ -866,9 +894,7 @@ export class MockLedger implements LedgerAdapter {
         })),
     });
   }
-  listComplaints(
-    filter: ListComplaintsFilter,
-  ): Promise<ListComplaintsResult> {
+  listComplaints(filter: ListComplaintsFilter): Promise<ListComplaintsResult> {
     const universityId = this.resolveViewerUniversity(
       filter.viewerRole,
       filter.universityId,
@@ -877,33 +903,34 @@ export class MockLedger implements LedgerAdapter {
     const parameters: Array<string | number> = [];
 
     if (universityId !== null) {
-      clauses.push('university_id = ?');
+      clauses.push("university_id = ?");
       parameters.push(universityId);
     }
     if (filter.status !== undefined) {
-      clauses.push('status = ?');
+      clauses.push("status = ?");
       parameters.push(filter.status);
     }
     if (filter.category !== undefined) {
-      clauses.push('category = ?');
+      clauses.push("category = ?");
       parameters.push(filter.category);
     }
     if (filter.ownerRole !== undefined) {
-      clauses.push('owner_role = ?');
+      clauses.push("owner_role = ?");
       parameters.push(filter.ownerRole);
     }
     if (filter.escalated !== undefined) {
-      clauses.push('escalated = ?');
+      clauses.push("escalated = ?");
       parameters.push(filter.escalated ? 1 : 0);
     }
 
     const rows = this.db
       .prepare(
         `SELECT id, university_id, category, urgency, staff_involved, owner_role,
-                payload_hash, payload_locator, created_at, deadline_at, status, escalated, reopened,
-                support_count, outcome_hash, outcome_locator, last_updated_at
+                payload_hash, payload_locator, outcome_locator, outcome_locator_ugc,
+                created_at, deadline_at, status, escalated, reopened,
+                support_count, outcome_hash, last_updated_at
          FROM ml_complaints
-         ${clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''}
+         ${clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : ""}
          ORDER BY created_at DESC, id DESC`,
       )
       .all(...parameters) as ComplaintRow[];
@@ -921,11 +948,11 @@ export class MockLedger implements LedgerAdapter {
     );
     const row = this.getComplaintRow(input.complaintId);
     if (row === undefined) {
-      return Promise.reject(new Error('complaint not found'));
+      return Promise.reject(new Error("complaint not found"));
     }
     if (universityId !== null && row.university_id !== universityId) {
       return Promise.reject(
-        new LedgerAuthorizationError('viewer cannot access this complaint'),
+        new LedgerAuthorizationError("viewer cannot access this complaint"),
       );
     }
 
@@ -940,11 +967,11 @@ export class MockLedger implements LedgerAdapter {
     );
     const complaint = this.getComplaintRow(input.complaintId);
     if (complaint === undefined) {
-      return Promise.reject(new Error('complaint not found'));
+      return Promise.reject(new Error("complaint not found"));
     }
     if (universityId !== null && complaint.university_id !== universityId) {
       return Promise.reject(
-        new LedgerAuthorizationError('viewer cannot access this complaint'),
+        new LedgerAuthorizationError("viewer cannot access this complaint"),
       );
     }
 
@@ -980,7 +1007,7 @@ export class MockLedger implements LedgerAdapter {
       .prepare(
         `SELECT university_id, category, urgency, status, deadline_at, staff_involved
          FROM ml_complaints
-         ${universityId === null ? '' : 'WHERE university_id = ?'}`,
+         ${universityId === null ? "" : "WHERE university_id = ?"}`,
       )
       .all(...(universityId === null ? [] : [universityId])) as Array<{
       university_id: string;
@@ -1011,7 +1038,7 @@ export class MockLedger implements LedgerAdapter {
       byStatus[row.status as Status] += 1;
       byUniversity[row.university_id] =
         (byUniversity[row.university_id] ?? 0) + 1;
-      if (row.deadline_at <= now && row.status !== 'finished') {
+      if (row.deadline_at <= now && row.status !== "finished") {
         overdue += 1;
       }
       if (row.staff_involved === 1) {
@@ -1019,7 +1046,7 @@ export class MockLedger implements LedgerAdapter {
       }
     }
 
-    const isUgc = input.viewerRole === 'ugc';
+    const isUgc = input.viewerRole === "ugc";
     return Promise.resolve({
       totalComplaints: isUgc
         ? rows.length
@@ -1044,7 +1071,7 @@ export class MockLedger implements LedgerAdapter {
    */
   getNationalSummary(): Promise<GetNationalSummaryResult> {
     const universityRows = this.db
-      .prepare('SELECT id, name, status FROM universities ORDER BY name ASC')
+      .prepare("SELECT id, name, status FROM universities ORDER BY name ASC")
       .all() as Array<{ id: string; name: string; status: string }>;
 
     const complaintRows = this.db
@@ -1114,9 +1141,9 @@ export class MockLedger implements LedgerAdapter {
 
     for (const row of complaintRows) {
       byCategory[row.category as Category] += 1;
-      if (row.status === 'pending_investigation') {
+      if (row.status === "pending_investigation") {
         statusCounts.pendingInvestigation += 1;
-      } else if (row.status === 'finished') {
+      } else if (row.status === "finished") {
         statusCounts.finished += 1;
       } else {
         statusCounts.notStarted += 1;
@@ -1124,19 +1151,19 @@ export class MockLedger implements LedgerAdapter {
       if (row.staff_involved === 1) {
         staffInvolved += 1;
       }
-      if (row.deadline_at <= now && row.status !== 'finished') {
+      if (row.deadline_at <= now && row.status !== "finished") {
         overdue += 1;
       }
 
       const universityTotals = perUniversity.get(row.university_id);
       if (universityTotals !== undefined) {
         universityTotals.complaints += 1;
-        if (row.status === 'pending_investigation') {
+        if (row.status === "pending_investigation") {
           universityTotals.pendingInvestigation += 1;
-        } else if (row.status === 'finished') {
+        } else if (row.status === "finished") {
           universityTotals.finished += 1;
         }
-        if (row.deadline_at <= now && row.status !== 'finished') {
+        if (row.deadline_at <= now && row.status !== "finished") {
           universityTotals.overdue += 1;
         }
         universityTotals.supportersTotal += Number(row.support_count);
@@ -1156,7 +1183,7 @@ export class MockLedger implements LedgerAdapter {
     return Promise.resolve({
       totalComplaints: complaintRows.length,
       activeUniversities: universityRows.filter(
-        (university) => university.status === 'active',
+        (university) => university.status === "active",
       ).length,
       statusCounts,
       averageTimeToFirstActionSeconds:
@@ -1196,7 +1223,7 @@ export class MockLedger implements LedgerAdapter {
     let other = 0;
 
     for (const [key, value] of Object.entries(counts) as Array<[K, number]>) {
-      if (key === 'other') {
+      if (key === "other") {
         other += value;
         continue;
       }
@@ -1215,11 +1242,11 @@ export class MockLedger implements LedgerAdapter {
     viewerRole: ComplaintViewerRole,
     universityId: string | undefined,
   ): string | null {
-    if (viewerRole === 'ugc') {
+    if (viewerRole === "ugc") {
       return universityId ?? null;
     }
     if (universityId === undefined || universityId.length === 0) {
-      throw new Error('universityId is required for this viewer role');
+      throw new Error("universityId is required for this viewer role");
     }
     return universityId;
   }
@@ -1228,8 +1255,9 @@ export class MockLedger implements LedgerAdapter {
     return this.db
       .prepare(
         `SELECT id, university_id, category, urgency, staff_involved, owner_role,
-                payload_hash, payload_locator, created_at, deadline_at, status, escalated, reopened,
-                support_count, outcome_hash, outcome_locator, last_updated_at
+                payload_hash, payload_locator, outcome_locator, outcome_locator_ugc,
+                created_at, deadline_at, status, escalated, reopened,
+                support_count, outcome_hash, last_updated_at
          FROM ml_complaints WHERE id = ?`,
       )
       .get(complaintId) as ComplaintRow | undefined;
@@ -1246,6 +1274,7 @@ export class MockLedger implements LedgerAdapter {
       payloadHash: row.payload_hash,
       payloadLocator: row.payload_locator,
       outcomeLocator: row.outcome_locator,
+      outcomeLocatorUgc: row.outcome_locator_ugc,
       createdAt: row.created_at,
       deadlineAt: row.deadline_at,
       status: row.status as Status,
@@ -1271,7 +1300,7 @@ export class MockLedger implements LedgerAdapter {
     viewerRole: ComplaintViewerRole,
     row: ComplaintRow,
   ): ComplaintListItem {
-    if (viewerRole === 'university' && row.staff_involved === 1) {
+    if (viewerRole === "university" && row.staff_involved === 1) {
       return this.rowToRedactedComplaint(row);
     }
     return this.rowToComplaint(row);
@@ -1284,11 +1313,10 @@ export class MockLedger implements LedgerAdapter {
   } | null {
     const row = this.db
       .prepare(
-        'SELECT id, enrollment_ceiling, status FROM universities WHERE id = ?',
+        "SELECT id, enrollment_ceiling, status FROM universities WHERE id = ?",
       )
       .get(universityId) as
-      | { id: string; enrollment_ceiling: number; status: string }
-      | undefined;
+      { id: string; enrollment_ceiling: number; status: string } | undefined;
     if (row === undefined) {
       return null;
     }
@@ -1305,7 +1333,7 @@ export class MockLedger implements LedgerAdapter {
     }
     const current = this.db
       .prepare(
-        'SELECT epoch FROM ml_epochs WHERE university_id = ? AND is_current = 1',
+        "SELECT epoch FROM ml_epochs WHERE university_id = ? AND is_current = 1",
       )
       .get(universityId) as { epoch: number } | undefined;
     if (current !== undefined) {
@@ -1313,7 +1341,9 @@ export class MockLedger implements LedgerAdapter {
     }
 
     const latest = this.db
-      .prepare('SELECT MAX(epoch) AS epoch FROM ml_epochs WHERE university_id = ?')
+      .prepare(
+        "SELECT MAX(epoch) AS epoch FROM ml_epochs WHERE university_id = ?",
+      )
       .get(universityId) as { epoch: number | null };
     const epoch = (latest.epoch ?? 0) + 1;
     this.db

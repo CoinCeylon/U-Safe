@@ -2,48 +2,48 @@ import Fastify, {
   LogController,
   type FastifyInstance,
   type FastifyReply,
-} from 'fastify';
-import cors from '@fastify/cors';
-import { LedgerAuthorizationError, MockLedger } from '@usafe/chain';
-import type Database from 'better-sqlite3';
+} from "fastify";
+import cors from "@fastify/cors";
+import { LedgerAuthorizationError, MockLedger } from "@usafe/chain";
+import type Database from "better-sqlite3";
 import {
   fileComplaintInputSchema,
   supportComplaintInputSchema,
   type ComplaintViewerRole,
-} from '@usafe/shared';
-import { z } from 'zod';
-import type { Config } from './config.js';
-import { getUniversity, listUniversities } from './services/universities.js';
+} from "@usafe/shared";
+import { z } from "zod";
+import type { Config } from "./config.js";
+import { getUniversity, listUniversities } from "./services/universities.js";
 import {
   academicYearFor,
   getUgcPublicKeyJwk,
   isValidCommunityKey,
   isValidWrappedKey,
   wrapForDelivery,
-} from './services/communityKeys.js';
+} from "./services/communityKeys.js";
 import {
   allowRosterReenrollment,
   findContinuingRoster,
   getRosterStats,
   importRoster,
   RosterReissueError,
-} from './services/roster.js';
-import { createMailer, type Mailer } from './services/mailer.js';
-import { OtpService } from './services/otp.js';
-import { TicketService } from './services/tickets.js';
-import { EnrollmentError, EnrollmentService } from './services/enrollment.js';
+} from "./services/roster.js";
+import { createMailer, type Mailer } from "./services/mailer.js";
+import { OtpService } from "./services/otp.js";
+import { TicketService } from "./services/tickets.js";
+import { EnrollmentError, EnrollmentService } from "./services/enrollment.js";
 import {
   StubLedger,
   type ComplaintLedger,
   type EnrollmentLedger,
-} from './services/ledger.js';
-import { clientIp } from './services/clientIp.js';
-import { addClient, publish, removeClient } from './services/events.js';
+} from "./services/ledger.js";
+import { clientIp } from "./services/clientIp.js";
+import { addClient, publish, removeClient } from "./services/events.js";
 import {
   CommunityKeyError,
   deliverCommunityKey,
-} from './services/communityKey.js';
-import { requireEnrollmentProof } from './hooks/requireEnrollmentProof.js';
+} from "./services/communityKey.js";
+import { requireEnrollmentProof } from "./hooks/requireEnrollmentProof.js";
 import {
   devLogin,
   issueChallenge,
@@ -53,7 +53,7 @@ import {
   requireStaff,
   staffOwnerRole,
   verifySession,
-} from './services/staffAuth.js';
+} from "./services/staffAuth.js";
 import {
   MAX_BLOB_SIZE,
   baseContentType,
@@ -66,7 +66,7 @@ import {
   resolveBlobDir,
   saveBlob,
   sha256Buffer,
-} from './services/blobs.js';
+} from "./services/blobs.js";
 import {
   UGC_ACTION_KINDS,
   UgcActionError,
@@ -74,7 +74,7 @@ import {
   listUgcActions,
   proposeUgcAction,
   rejectUgcAction,
-} from './services/ugcActions.js';
+} from "./services/ugcActions.js";
 
 const otpRequestSchema = z.object({ email: z.string().email() });
 const otpVerifySchema = z.object({
@@ -86,9 +86,10 @@ const enrollSchema = z.object({
   commitment: z.string().regex(/^[0-9a-fA-F]{64}$/),
 });
 const complaintStatusSchema = z.object({
-  newStatus: z.enum(['not_started', 'pending_investigation', 'finished']),
+  newStatus: z.enum(["not_started", "pending_investigation", "finished"]),
   outcomeHash: z.string().min(1).nullable().default(null),
   outcomeLocator: z.string().min(1).nullable().optional(),
+  outcomeLocatorUgc: z.string().min(1).nullable().optional(),
 });
 const complaintNoteSchema = z
   .object({
@@ -105,17 +106,17 @@ const complaintListQuerySchema = z
   .object({
     university: z.string().min(1).optional(),
     status: z
-      .enum(['not_started', 'pending_investigation', 'finished'])
+      .enum(["not_started", "pending_investigation", "finished"])
       .optional(),
     category: z
-      .enum(['verbal', 'physical', 'sexual', 'cyber', 'financial', 'other'])
+      .enum(["verbal", "physical", "sexual", "cyber", "financial", "other"])
       .optional(),
-    ownerRole: z.enum(['university', 'ugc']).optional(),
+    ownerRole: z.enum(["university", "ugc"]).optional(),
     escalated: z
-      .enum(['true', 'false'])
+      .enum(["true", "false"])
       .optional()
       .transform((value) =>
-        value === undefined ? undefined : value === 'true',
+        value === undefined ? undefined : value === "true",
       ),
   })
   .strict();
@@ -137,12 +138,12 @@ const ledgerErrorReply = (
   error: unknown,
 ): FastifyReply => {
   if (error instanceof LedgerAuthorizationError) {
-    return reply.code(403).send({ error: 'forbidden' });
+    return reply.code(403).send({ error: "forbidden" });
   }
-  if (error instanceof Error && error.message === 'complaint not found') {
-    return reply.code(404).send({ error: 'not found' });
+  if (error instanceof Error && error.message === "complaint not found") {
+    return reply.code(404).send({ error: "not found" });
   }
-  if (error instanceof Error && error.message.includes('not yet implemented')) {
+  if (error instanceof Error && error.message.includes("not yet implemented")) {
     return reply.code(501).send({ error: error.message });
   }
   if (error instanceof Error) {
@@ -158,10 +159,10 @@ const ugcActionErrorReply = (
   if (!(error instanceof UgcActionError)) {
     throw error;
   }
-  if (error.reason === 'not_found' || error.reason === 'university_not_found') {
+  if (error.reason === "not_found" || error.reason === "university_not_found") {
     return reply.code(404).send({ error: error.message });
   }
-  if (error.reason === 'duplicate_domain') {
+  if (error.reason === "duplicate_domain") {
     return reply.code(409).send({ error: error.message });
   }
   return reply.code(400).send({ error: error.message });
@@ -176,27 +177,27 @@ const resolveViewer = (
   const authorization = request.headers.authorization;
   if (authorization === undefined) {
     if (university === undefined) {
-      reply.code(400).send({ error: 'university is required' });
+      reply.code(400).send({ error: "university is required" });
       return null;
     }
-    return { viewerRole: 'student', universityId: university };
+    return { viewerRole: "student", universityId: university };
   }
 
   const match = /^Bearer\s+(.+)$/i.exec(authorization);
-  const staff = verifySession(db, match?.[1] ?? '');
+  const staff = verifySession(db, match?.[1] ?? "");
   if (staff === null) {
-    reply.code(401).send({ error: 'invalid token' });
+    reply.code(401).send({ error: "invalid token" });
     return null;
   }
 
   if (staff.university_id === null) {
-    return { viewerRole: 'ugc', universityId: university };
+    return { viewerRole: "ugc", universityId: university };
   }
   if (university !== undefined && university !== staff.university_id) {
-    reply.code(403).send({ error: 'forbidden' });
+    reply.code(403).send({ error: "forbidden" });
     return null;
   }
-  return { viewerRole: 'university', universityId: staff.university_id };
+  return { viewerRole: "university", universityId: staff.university_id };
 };
 
 export const buildApp = async (
@@ -209,7 +210,7 @@ export const buildApp = async (
 ): Promise<FastifyInstance> => {
   let mailer: Mailer = createMailer(config);
   let resolvedBlobDir = resolveBlobDir(blobDir);
-  if (typeof mailerOrBlobDir === 'string') {
+  if (typeof mailerOrBlobDir === "string") {
     resolvedBlobDir = resolveBlobDir(mailerOrBlobDir);
   } else if (mailerOrBlobDir !== undefined) {
     mailer = mailerOrBlobDir;
@@ -217,7 +218,7 @@ export const buildApp = async (
   }
   const app = Fastify({
     logger: {
-      level: 'info',
+      level: "info",
       // Drop pino's default pid/hostname fields: AGENT.md section 4 allows
       // only path, status and duration in logs.
       base: null,
@@ -228,7 +229,7 @@ export const buildApp = async (
 
   const otp = new OtpService(db, mailer, config.EMAIL_HASH_SALT);
   const tickets = new TicketService(db, config.EMAIL_HASH_SALT);
-  (app as { decorate: (k: string, v: unknown) => void }).decorate('db', db);
+  (app as { decorate: (k: string, v: unknown) => void }).decorate("db", db);
   const enrollment = new EnrollmentService(
     db,
     tickets,
@@ -240,7 +241,7 @@ export const buildApp = async (
   // Mock-mode key for UGC approval HMACs. A configured UGC_ACTION_SECRET wins;
   // otherwise the existing email-hash salt keeps local/demo installs working.
   const ugcActionSecret =
-    config.UGC_ACTION_SECRET !== undefined && config.UGC_ACTION_SECRET !== ''
+    config.UGC_ACTION_SECRET !== undefined && config.UGC_ACTION_SECRET !== ""
       ? config.UGC_ACTION_SECRET
       : config.EMAIL_HASH_SALT;
 
@@ -250,15 +251,15 @@ export const buildApp = async (
   });
 
   app.addContentTypeParser(
-    'text/plain',
-    { parseAs: 'string' },
+    "text/plain",
+    { parseAs: "string" },
     (_req, body, done) => {
       done(null, body);
     },
   );
   app.addContentTypeParser(
-    'text/csv',
-    { parseAs: 'string' },
+    "text/csv",
+    { parseAs: "string" },
     (_req, body, done) => {
       done(null, body);
     },
@@ -266,52 +267,52 @@ export const buildApp = async (
 
   app.addContentTypeParser(
     /^application\/octet-?stream/i,
-    { parseAs: 'buffer' },
+    { parseAs: "buffer" },
     (_req, body, done) => {
       done(null, body);
     },
   );
 
-  app.addHook('onRequest', (request, reply, done) => {
+  app.addHook("onRequest", (request, reply, done) => {
     if (
-      request.method === 'POST' &&
-      request.url.split('?')[0] === '/api/blobs'
+      request.method === "POST" &&
+      request.url.split("?")[0] === "/api/blobs"
     ) {
       if (
         !isOctetStreamContentType(
-          baseContentType(request.headers['content-type']),
+          baseContentType(request.headers["content-type"]),
         )
       ) {
-        reply.code(415).send({ error: 'unsupported media type' });
+        reply.code(415).send({ error: "unsupported media type" });
         return;
       }
     }
     done();
   });
 
-  app.addHook('onResponse', (request, reply, done) => {
+  app.addHook("onResponse", (request, reply, done) => {
     // Only the pathname is logged. Query strings can carry blob hashes and
     // other identifiers, so they are stripped. `app.log` is used instead of
     // `request.log` so Fastify does not add a per-request id field
     // (AGENT.md section 4).
     app.log.info(
       {
-        path: new URL(request.url, 'http://localhost').pathname,
+        path: new URL(request.url, "http://localhost").pathname,
         statusCode: reply.statusCode,
         durationMs: reply.elapsedTime,
       },
-      'request',
+      "request",
     );
     done();
   });
 
-  app.get('/api/health', () => ({
+  app.get("/api/health", () => ({
     ok: true,
     mode: config.CHAIN_MODE,
-    devLogin: process.env.DEV_LOGIN === 'true',
+    devLogin: process.env.DEV_LOGIN === "true",
   }));
 
-  app.get('/api/universities', () => {
+  app.get("/api/universities", () => {
     return listUniversities(db).map((u) => ({
       id: u.id,
       name: u.name,
@@ -320,49 +321,49 @@ export const buildApp = async (
   });
 
   app.get<{ Params: { id: string } }>(
-    '/api/universities/:id',
+    "/api/universities/:id",
     (request, reply) => {
       const university = getUniversity(db, request.params.id);
       if (university === null) {
         reply.code(404);
-        return { error: 'not found' };
+        return { error: "not found" };
       }
       return university;
     },
   );
 
   app.post<{ Params: { id: string } }>(
-    '/api/university/:id/roster',
-    { preHandler: requireStaff(['registrar', 'admin']) },
+    "/api/university/:id/roster",
+    { preHandler: requireStaff(["registrar", "admin"]) },
     (request, reply) => {
       if (
         request.staff === undefined ||
         request.staff.university_id !== request.params.id
       ) {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
       const university = getUniversity(db, request.params.id);
       if (university === null) {
         reply.code(404);
-        return { error: 'not found' };
+        return { error: "not found" };
       }
 
-      let csvText = '';
+      let csvText = "";
       const body = request.body;
-      if (typeof body === 'string') {
+      if (typeof body === "string") {
         csvText = body;
       } else if (
         body !== null &&
-        typeof body === 'object' &&
-        'csv' in (body as Record<string, unknown>)
+        typeof body === "object" &&
+        "csv" in (body as Record<string, unknown>)
       ) {
         const csvValue = (body as Record<string, unknown>).csv;
         csvText =
-          typeof csvValue === 'string'
+          typeof csvValue === "string"
             ? csvValue
             : csvValue === null || csvValue === undefined
-              ? ''
+              ? ""
               : JSON.stringify(csvValue);
       }
 
@@ -384,20 +385,20 @@ export const buildApp = async (
   // M069: the registrar receives aggregate enrollment counts only. In
   // particular, no roster row or per-student enrollment state is returned.
   app.get<{ Params: { id: string } }>(
-    '/api/university/:id/roster/stats',
-    { preHandler: requireStaff(['registrar', 'admin']) },
+    "/api/university/:id/roster/stats",
+    { preHandler: requireStaff(["registrar", "admin"]) },
     (request, reply) => {
       if (
         request.staff === undefined ||
         request.staff.university_id !== request.params.id
       ) {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
       const stats = getRosterStats(db, request.params.id);
       if (stats === null) {
         reply.code(404);
-        return { error: 'not found' };
+        return { error: "not found" };
       }
       return stats;
     },
@@ -406,22 +407,24 @@ export const buildApp = async (
   // M070: start a new tree epoch for only the continuing roster entries. The
   // input and response never expose stored email hashes or individual status.
   app.post<{ Params: { id: string } }>(
-    '/api/university/:id/roster/rollover',
-    { preHandler: requireStaff(['registrar', 'admin']) },
+    "/api/university/:id/roster/rollover",
+    { preHandler: requireStaff(["registrar", "admin"]) },
     async (request, reply) => {
       if (
         request.staff === undefined ||
         request.staff.university_id !== request.params.id
       ) {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
       if (complaints.startNewEpoch === undefined) {
         reply.code(501);
-        return { error: 'academic-year rollover is not available for this ledger' };
+        return {
+          error: "academic-year rollover is not available for this ledger",
+        };
       }
 
-      const csvText = typeof request.body === 'string' ? request.body : '';
+      const csvText = typeof request.body === "string" ? request.body : "";
       let continuing;
       try {
         continuing = findContinuingRoster(
@@ -432,7 +435,9 @@ export const buildApp = async (
         );
       } catch (error) {
         reply.code(400);
-        return { error: error instanceof Error ? error.message : 'invalid roster' };
+        return {
+          error: error instanceof Error ? error.message : "invalid roster",
+        };
       }
       if (continuing.errors.length > 0) {
         reply.code(400);
@@ -447,10 +452,10 @@ export const buildApp = async (
         const epoch = await complaints.startNewEpoch(request.params.id);
         const resetRoster = db.transaction(() => {
           db.prepare(
-            'UPDATE roster SET eligible = 0, enrolled_at = NULL WHERE university_id = ?',
+            "UPDATE roster SET eligible = 0, enrolled_at = NULL WHERE university_id = ?",
           ).run(request.params.id);
           const setContinuing = db.prepare(
-            'UPDATE roster SET eligible = 1, enrolled_at = NULL WHERE university_id = ? AND id = ?',
+            "UPDATE roster SET eligible = 1, enrolled_at = NULL WHERE university_id = ? AND id = ?",
           );
           for (const rosterId of continuing.rosterIds) {
             setContinuing.run(request.params.id, rosterId);
@@ -467,7 +472,7 @@ export const buildApp = async (
       } catch (error) {
         reply.code(400);
         return {
-          error: error instanceof Error ? error.message : 'rollover failed',
+          error: error instanceof Error ? error.message : "rollover failed",
         };
       }
     },
@@ -477,22 +482,22 @@ export const buildApp = async (
   // The email is immediately hashed for lookup and is never persisted or
   // echoed; the old anonymous commitment remains in its current tree epoch.
   app.post<{ Params: { id: string }; Body: { email?: string } }>(
-    '/api/university/:id/roster/reissue',
-    { preHandler: requireStaff(['registrar', 'admin']) },
+    "/api/university/:id/roster/reissue",
+    { preHandler: requireStaff(["registrar", "admin"]) },
     (request, reply) => {
       if (
         request.staff === undefined ||
         request.staff.university_id !== request.params.id
       ) {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
       const parsed = z
         .object({ email: z.string().email() })
         .safeParse(request.body);
       if (!parsed.success) {
         reply.code(400);
-        return { error: 'invalid request' };
+        return { error: "invalid request" };
       }
       try {
         allowRosterReenrollment(
@@ -504,7 +509,9 @@ export const buildApp = async (
         return { ok: true };
       } catch (error) {
         reply.code(error instanceof RosterReissueError ? 409 : 400);
-        return { error: 'Could not allow re-enrollment for this roster entry.' };
+        return {
+          error: "Could not allow re-enrollment for this roster entry.",
+        };
       }
     },
   );
@@ -515,8 +522,8 @@ export const buildApp = async (
   const publicKeySchema = z.object({ publicKeyJwk: z.string().min(1) });
 
   app.put<{ Params: { id: string } }>(
-    '/api/university/:id/public-key',
-    { preHandler: requireStaff(['admin']) },
+    "/api/university/:id/public-key",
+    { preHandler: requireStaff(["admin"]) },
     (request, reply) => {
       const staff = request.staff;
       if (
@@ -525,13 +532,13 @@ export const buildApp = async (
         staff.university_id !== request.params.id
       ) {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
 
       const parsed = publicKeySchema.safeParse(request.body);
       if (!parsed.success) {
         reply.code(400);
-        return { error: 'invalid request' };
+        return { error: "invalid request" };
       }
 
       let jwk: JsonWebKey;
@@ -539,21 +546,22 @@ export const buildApp = async (
         jwk = JSON.parse(parsed.data.publicKeyJwk) as JsonWebKey;
       } catch {
         reply.code(400);
-        return { error: 'invalid public key' };
+        return { error: "invalid public key" };
       }
       if (
-        jwk.kty !== 'RSA' ||
-        typeof jwk.n !== 'string' ||
-        typeof jwk.e !== 'string' ||
-        'd' in jwk
+        jwk.kty !== "RSA" ||
+        typeof jwk.n !== "string" ||
+        typeof jwk.e !== "string" ||
+        "d" in jwk
       ) {
         reply.code(400);
-        return { error: 'invalid public key' };
+        return { error: "invalid public key" };
       }
 
-      db.prepare(
-        'UPDATE universities SET public_key_jwk = ? WHERE id = ?',
-      ).run(parsed.data.publicKeyJwk, request.params.id);
+      db.prepare("UPDATE universities SET public_key_jwk = ? WHERE id = ?").run(
+        parsed.data.publicKeyJwk,
+        request.params.id,
+      );
       return { ok: true };
     },
   );
@@ -562,7 +570,7 @@ export const buildApp = async (
   // the UGC public key used to wrap the new key. Admin staff only, and only
   // for their own university.
   app.get<{ Params: { id: string } }>(
-    '/api/university/:id/community-key',
+    "/api/university/:id/community-key",
     { preHandler: requireStaff() },
     (request, reply) => {
       const staff = request.staff;
@@ -570,15 +578,15 @@ export const buildApp = async (
         staff === undefined ||
         staff.university_id === null ||
         staff.university_id !== request.params.id ||
-        staff.role !== 'admin'
+        staff.role !== "admin"
       ) {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
       const university = getUniversity(db, request.params.id);
       if (university === null) {
         reply.code(404);
-        return { error: 'not found' };
+        return { error: "not found" };
       }
       return {
         hasKey:
@@ -596,7 +604,7 @@ export const buildApp = async (
   // over TLS. The server only stores the delivery copy wrapped under
   // COMMUNITY_DELIVERY_SECRET. Request bodies are never logged.
   app.post<{ Params: { id: string } }>(
-    '/api/university/:id/community-key',
+    "/api/university/:id/community-key",
     { preHandler: requireStaff() },
     async (request, reply) => {
       const staff = request.staff;
@@ -604,35 +612,35 @@ export const buildApp = async (
         staff === undefined ||
         staff.university_id === null ||
         staff.university_id !== request.params.id ||
-        staff.role !== 'admin'
+        staff.role !== "admin"
       ) {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
 
       const university = getUniversity(db, request.params.id);
       if (university === null) {
         reply.code(404);
-        return { error: 'not found' };
+        return { error: "not found" };
       }
 
       const parsed = communityKeySchema.safeParse(request.body);
       if (!parsed.success) {
         reply.code(400);
-        return { error: 'invalid request' };
+        return { error: "invalid request" };
       }
       if (
         !isValidCommunityKey(parsed.data.communityKey) ||
         !isValidWrappedKey(parsed.data.wrappedForUgc)
       ) {
         reply.code(400);
-        return { error: 'invalid community key' };
+        return { error: "invalid community key" };
       }
 
       const deliverySecret = config.COMMUNITY_DELIVERY_SECRET;
-      if (deliverySecret === undefined || deliverySecret === '') {
+      if (deliverySecret === undefined || deliverySecret === "") {
         reply.code(503);
-        return { error: 'community key delivery is not configured' };
+        return { error: "community key delivery is not configured" };
       }
 
       const createdAt = new Date();
@@ -661,22 +669,22 @@ export const buildApp = async (
     },
   );
 
-  app.post('/api/otp/request', async (request, reply) => {
+  app.post("/api/otp/request", async (request, reply) => {
     const parsed = otpRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       reply.code(400);
-      return { error: 'invalid request' };
+      return { error: "invalid request" };
     }
 
     const outcome = await otp.request(parsed.data.email, clientIp(request));
-    if (outcome === 'rate_limited') {
+    if (outcome === "rate_limited") {
       reply.code(429);
-      return { error: 'too many requests' };
+      return { error: "too many requests" };
     }
     return { ok: true };
   });
 
-  app.post('/api/otp/verify', (request, reply) => {
+  app.post("/api/otp/verify", (request, reply) => {
     const parsed = otpVerifySchema.safeParse(request.body);
     if (!parsed.success) {
       return { ok: false };
@@ -687,11 +695,11 @@ export const buildApp = async (
       parsed.data.code,
       clientIp(request),
     );
-    if (outcome === 'rate_limited') {
+    if (outcome === "rate_limited") {
       reply.code(429);
-      return { error: 'too many requests' };
+      return { error: "too many requests" };
     }
-    if (outcome !== 'ok') {
+    if (outcome !== "ok") {
       return { ok: false };
     }
 
@@ -702,11 +710,11 @@ export const buildApp = async (
     return issued;
   });
 
-  app.post('/api/enroll', async (request, reply) => {
+  app.post("/api/enroll", async (request, reply) => {
     const parsed = enrollSchema.safeParse(request.body);
     if (!parsed.success) {
       reply.code(400);
-      return { error: 'invalid request' };
+      return { error: "invalid request" };
     }
 
     try {
@@ -723,23 +731,23 @@ export const buildApp = async (
     }
   });
 
-  app.post('/api/blobs', async (request, reply) => {
-    const contentType = baseContentType(request.headers['content-type']);
+  app.post("/api/blobs", async (request, reply) => {
+    const contentType = baseContentType(request.headers["content-type"]);
     if (!isOctetStreamContentType(contentType)) {
       reply.code(415);
-      return { error: 'unsupported media type' };
+      return { error: "unsupported media type" };
     }
 
     const rawHash =
       (request.query as { hash?: unknown } | undefined)?.hash ??
-      request.headers['x-hash'] ??
-      request.headers['x-content-hash'] ??
-      request.headers['content-hash'] ??
-      request.headers['x-blob-hash'];
+      request.headers["x-hash"] ??
+      request.headers["x-content-hash"] ??
+      request.headers["content-hash"] ??
+      request.headers["x-blob-hash"];
 
-    if (typeof rawHash !== 'string' || !isValidBlobHash(rawHash)) {
+    if (typeof rawHash !== "string" || !isValidBlobHash(rawHash)) {
       reply.code(400);
-      return { error: 'missing or invalid hash' };
+      return { error: "missing or invalid hash" };
     }
     const hash = normalizeBlobHash(rawHash);
 
@@ -749,23 +757,23 @@ export const buildApp = async (
       : Buffer.isBuffer(body)
         ? body
         : Buffer.from(
-            typeof body === 'string'
+            typeof body === "string"
               ? body
               : body === null || body === undefined
-                ? ''
+                ? ""
                 : JSON.stringify(body),
-            'utf8',
+            "utf8",
           );
 
     if (bytes.length > MAX_BLOB_SIZE) {
       reply.code(413);
-      return { error: 'payload too large' };
+      return { error: "payload too large" };
     }
 
     const actual = sha256Buffer(bytes);
     if (actual !== hash) {
       reply.code(400);
-      return { error: 'hash mismatch' };
+      return { error: "hash mismatch" };
     }
 
     saveBlob(db, resolvedBlobDir, hash, bytes);
@@ -773,25 +781,25 @@ export const buildApp = async (
   });
 
   app.get<{ Params: { hash: string } }>(
-    '/api/blobs/:hash',
+    "/api/blobs/:hash",
     async (request, reply) => {
       const hash = normalizeBlobHash(request.params.hash);
       if (!isValidBlobHash(hash)) {
         reply.code(400);
-        return { error: 'invalid hash' };
+        return { error: "invalid hash" };
       }
       if (!blobExists(resolvedBlobDir, hash)) {
         reply.code(404);
-        return { error: 'not found' };
+        return { error: "not found" };
       }
 
-      reply.header('content-type', 'application/octet-stream');
-      reply.header('content-length', blobFileSize(resolvedBlobDir, hash));
+      reply.header("content-type", "application/octet-stream");
+      reply.header("content-length", blobFileSize(resolvedBlobDir, hash));
       return reply.send(createBlobReadStream(resolvedBlobDir, hash));
     },
   );
 
-  app.post('/api/auth/challenge', () => {
+  app.post("/api/auth/challenge", () => {
     const nonce = issueChallenge();
     return { nonce, challenge: nonce };
   });
@@ -804,11 +812,11 @@ export const buildApp = async (
     challenge: z.string().min(1).optional(),
   });
 
-  app.post('/api/auth/login', async (request, reply) => {
+  app.post("/api/auth/login", async (request, reply) => {
     const parsed = authLoginSchema.safeParse(request.body);
     if (!parsed.success) {
       reply.code(400);
-      return { error: 'invalid request' };
+      return { error: "invalid request" };
     }
     const token = await loginWithSignature(db, {
       address: parsed.data.address,
@@ -818,14 +826,14 @@ export const buildApp = async (
     });
     if (token === null) {
       reply.code(401);
-      return { error: 'invalid credentials' };
+      return { error: "invalid credentials" };
     }
     return { token, sessionToken: token };
   });
 
-  if (process.env.DEV_LOGIN === 'true') {
+  if (process.env.DEV_LOGIN === "true") {
     // Dev-only dropdown of seeded staff accounts for the M063 login page.
-    app.get('/api/auth/dev-accounts', () => ({
+    app.get("/api/auth/dev-accounts", () => ({
       accounts: listDevAccounts(db),
     }));
 
@@ -835,11 +843,11 @@ export const buildApp = async (
       universityId: z.string().min(1).nullish(),
     });
 
-    app.post('/api/auth/dev-login', (request, reply) => {
+    app.post("/api/auth/dev-login", (request, reply) => {
       const parsed = devLoginSchema.safeParse(request.body);
       if (!parsed.success) {
         reply.code(400);
-        return { error: 'invalid request' };
+        return { error: "invalid request" };
       }
 
       // Prefer an explicit staffId from the dropdown; fall back to the
@@ -848,7 +856,7 @@ export const buildApp = async (
         const token = devLoginByStaffId(db, parsed.data.staffId);
         if (token === null) {
           reply.code(404);
-          return { error: 'unknown staff account' };
+          return { error: "unknown staff account" };
         }
         return { token, sessionToken: token };
       }
@@ -862,13 +870,13 @@ export const buildApp = async (
   }
 
   // Example protected route used by tests and portals.
-  app.get('/api/staff/me', { preHandler: requireStaff() }, async (request) => {
+  app.get("/api/staff/me", { preHandler: requireStaff() }, async (request) => {
     const header = request.headers.authorization;
-    const auth = typeof header === 'string' ? header : '';
+    const auth = typeof header === "string" ? header : "";
     const match = /^Bearer\s+(.+)$/i.exec(auth);
-    const token = match?.[1] ?? '';
+    const token = match?.[1] ?? "";
     // verifySession imported lazily to avoid cycle
-    const { verifySession } = await import('./services/staffAuth.js');
+    const { verifySession } = await import("./services/staffAuth.js");
     const staff = verifySession(db, token);
     return { staff };
   });
@@ -876,34 +884,34 @@ export const buildApp = async (
   // M074: UGC multi-signature actions. Any UGC officer can propose; the action
   // executes only after UGC_ACTION_APPROVALS_REQUIRED distinct officers approve.
   // University staff and unauthenticated callers are refused.
-  const requireUgcOfficer = requireStaff(['ugc', 'ugc_officer']);
+  const requireUgcOfficer = requireStaff(["ugc", "ugc_officer"]);
 
   app.get(
-    '/api/ugc/actions',
+    "/api/ugc/actions",
     { preHandler: requireUgcOfficer },
     (request, reply) => {
       const staff = request.staff;
       if (staff === undefined || staff.university_id !== null) {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
       return listUgcActions(db);
     },
   );
 
   app.post(
-    '/api/ugc/actions',
+    "/api/ugc/actions",
     { preHandler: requireUgcOfficer },
     (request, reply) => {
       const staff = request.staff;
       if (staff === undefined || staff.university_id !== null) {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
       const parsed = ugcActionCreateSchema.safeParse(request.body);
       if (!parsed.success) {
         reply.code(400);
-        return { error: 'invalid request' };
+        return { error: "invalid request" };
       }
       try {
         const action = proposeUgcAction(db, {
@@ -921,13 +929,13 @@ export const buildApp = async (
   );
 
   app.post<{ Params: { id: string } }>(
-    '/api/ugc/actions/:id/approve',
+    "/api/ugc/actions/:id/approve",
     { preHandler: requireUgcOfficer },
     (request, reply) => {
       const staff = request.staff;
       if (staff === undefined || staff.university_id !== null) {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
       try {
         return approveUgcAction(db, {
@@ -942,13 +950,13 @@ export const buildApp = async (
   );
 
   app.post<{ Params: { id: string } }>(
-    '/api/ugc/actions/:id/reject',
+    "/api/ugc/actions/:id/reject",
     { preHandler: requireUgcOfficer },
     (request, reply) => {
       const staff = request.staff;
       if (staff === undefined || staff.university_id !== null) {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
       try {
         return rejectUgcAction(db, {
@@ -964,13 +972,13 @@ export const buildApp = async (
   // M076: national summary dashboard. UGC officers only; the figures are
   // aggregates and never include student identity or complaint content.
   app.get(
-    '/api/ugc/summary',
+    "/api/ugc/summary",
     { preHandler: requireUgcOfficer },
     async (request, reply) => {
       const staff = request.staff;
       if (staff === undefined || staff.university_id !== null) {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
       try {
         return await complaints.getNationalSummary();
@@ -984,38 +992,40 @@ export const buildApp = async (
   // unwrap it in the browser with the shared UGC private key to read normal
   // complaint payloads. The server itself can never unwrap it.
   app.get<{ Params: { id: string } }>(
-    '/api/ugc/universities/:id/community-key',
+    "/api/ugc/universities/:id/community-key",
     { preHandler: requireUgcOfficer },
     (request, reply) => {
       const staff = request.staff;
       if (staff === undefined || staff.university_id !== null) {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
       const university = getUniversity(db, request.params.id);
       if (university === null) {
         reply.code(404);
-        return { error: 'not found' };
+        return { error: "not found" };
       }
       if (
         university.community_key_wrapped_for_ugc === null ||
-        university.community_key_wrapped_for_ugc === ''
+        university.community_key_wrapped_for_ugc === ""
       ) {
         reply.code(404);
-        return { error: 'no community key has been created for this university' };
+        return {
+          error: "no community key has been created for this university",
+        };
       }
       return { wrappedForUgc: university.community_key_wrapped_for_ugc };
     },
   );
 
   app.post(
-    '/api/complaints',
+    "/api/complaints",
     { preHandler: enrollmentProof },
     async (request, reply) => {
       const parsed = fileComplaintInputSchema.safeParse(request.body);
       if (!parsed.success) {
         reply.code(400);
-        return { error: 'invalid request' };
+        return { error: "invalid request" };
       }
 
       try {
@@ -1027,17 +1037,17 @@ export const buildApp = async (
   );
 
   app.post<{ Params: { id: string } }>(
-    '/api/complaints/:id/support',
+    "/api/complaints/:id/support",
     { preHandler: enrollmentProof },
     async (request, reply) => {
       const parsed = supportComplaintInputSchema.safeParse(request.body);
       if (!parsed.success) {
         reply.code(400);
-        return { error: 'invalid request' };
+        return { error: "invalid request" };
       }
       if (parsed.data.complaintId !== request.params.id) {
         reply.code(400);
-        return { error: 'complaint id mismatch' };
+        return { error: "complaint id mismatch" };
       }
 
       try {
@@ -1049,32 +1059,27 @@ export const buildApp = async (
   );
 
   app.post<{ Params: { id: string } }>(
-    '/api/complaints/:id/status',
+    "/api/complaints/:id/status",
     {
-      preHandler: requireStaff([
-        'investigator',
-        'admin',
-        'ugc',
-        'ugc_officer',
-      ]),
+      preHandler: requireStaff(["investigator", "admin", "ugc", "ugc_officer"]),
     },
     async (request, reply) => {
       const parsed = complaintStatusSchema.safeParse(request.body);
       if (!parsed.success) {
         reply.code(400);
-        return { error: 'invalid request' };
+        return { error: "invalid request" };
       }
 
       const staff = request.staff;
       if (staff === undefined) {
         reply.code(401);
-        return { error: 'missing token' };
+        return { error: "missing token" };
       }
 
       try {
         if (staff.university_id !== null) {
           await complaints.getComplaint({
-            viewerRole: 'university',
+            viewerRole: "university",
             universityId: staff.university_id,
             complaintId: request.params.id,
           });
@@ -1084,6 +1089,7 @@ export const buildApp = async (
           newStatus: parsed.data.newStatus,
           outcomeHash: parsed.data.outcomeHash,
           outcomeLocator: parsed.data.outcomeLocator,
+          outcomeLocatorUgc: parsed.data.outcomeLocatorUgc,
           ownerRole: staffOwnerRole(staff),
         });
       } catch (error) {
@@ -1093,17 +1099,17 @@ export const buildApp = async (
   );
 
   app.post<{ Params: { id: string } }>(
-    '/api/complaints/:id/reopen',
+    "/api/complaints/:id/reopen",
     { preHandler: requireStaff() },
     async (request, reply) => {
       const staff = request.staff;
       if (staff === undefined) {
         reply.code(401);
-        return { error: 'missing token' };
+        return { error: "missing token" };
       }
-      if (staffOwnerRole(staff) !== 'ugc') {
+      if (staffOwnerRole(staff) !== "ugc") {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
 
       try {
@@ -1117,27 +1123,27 @@ export const buildApp = async (
   );
 
   app.post<{ Params: { id: string } }>(
-    '/api/complaints/:id/notes',
+    "/api/complaints/:id/notes",
     { preHandler: requireStaff() },
     async (request, reply) => {
       const staff = request.staff;
       if (staff === undefined) {
         reply.code(401);
-        return { error: 'missing token' };
+        return { error: "missing token" };
       }
-      if (staffOwnerRole(staff) !== 'ugc') {
+      if (staffOwnerRole(staff) !== "ugc") {
         reply.code(403);
-        return { error: 'forbidden' };
+        return { error: "forbidden" };
       }
       const parsed = complaintNoteSchema.safeParse(request.body);
       if (!parsed.success) {
         reply.code(400);
-        return { error: 'invalid request' };
+        return { error: "invalid request" };
       }
       const sealedBlobHash = normalizeBlobHash(parsed.data.sealedBlobHash);
       if (!blobExists(resolvedBlobDir, sealedBlobHash)) {
         reply.code(400);
-        return { error: 'note blob was not uploaded' };
+        return { error: "note blob was not uploaded" };
       }
 
       try {
@@ -1152,12 +1158,12 @@ export const buildApp = async (
   );
 
   app.get<{ Params: { id: string } }>(
-    '/api/complaints/:id/notes',
+    "/api/complaints/:id/notes",
     async (request, reply) => {
       const parsedQuery = universityQuerySchema.safeParse(request.query);
       if (!parsedQuery.success) {
         reply.code(400);
-        return { error: 'invalid query' };
+        return { error: "invalid query" };
       }
       const viewer = resolveViewer(
         db,
@@ -1181,11 +1187,11 @@ export const buildApp = async (
     },
   );
 
-  app.get('/api/complaints', async (request, reply) => {
+  app.get("/api/complaints", async (request, reply) => {
     const parsedQuery = complaintListQuerySchema.safeParse(request.query);
     if (!parsedQuery.success) {
       reply.code(400);
-      return { error: 'invalid query' };
+      return { error: "invalid query" };
     }
     const viewer = resolveViewer(
       db,
@@ -1212,12 +1218,12 @@ export const buildApp = async (
   });
 
   app.get<{ Params: { id: string } }>(
-    '/api/complaints/:id',
+    "/api/complaints/:id",
     async (request, reply) => {
       const parsedQuery = universityQuerySchema.safeParse(request.query);
       if (!parsedQuery.success) {
         reply.code(400);
-        return { error: 'invalid query' };
+        return { error: "invalid query" };
       }
       const viewer = resolveViewer(
         db,
@@ -1244,12 +1250,12 @@ export const buildApp = async (
   // Status history contains only status, time, actor role and note hashes.
   // Students, university staff and UGC staff may read it for their own scope.
   app.get<{ Params: { id: string } }>(
-    '/api/complaints/:id/history',
+    "/api/complaints/:id/history",
     async (request, reply) => {
       const parsedQuery = universityQuerySchema.safeParse(request.query);
       if (!parsedQuery.success) {
         reply.code(400);
-        return { error: 'invalid query' };
+        return { error: "invalid query" };
       }
       const viewer = resolveViewer(
         db,
@@ -1273,11 +1279,11 @@ export const buildApp = async (
     },
   );
 
-  app.get('/api/stats', async (request, reply) => {
+  app.get("/api/stats", async (request, reply) => {
     const parsedQuery = universityQuerySchema.safeParse(request.query);
     if (!parsedQuery.success) {
       reply.code(400);
-      return { error: 'invalid query' };
+      return { error: "invalid query" };
     }
     const viewer = resolveViewer(
       db,
@@ -1300,11 +1306,11 @@ export const buildApp = async (
   });
 
   app.get<{ Params: { id: string } }>(
-    '/api/universities/:id/leaves',
+    "/api/universities/:id/leaves",
     async (request, reply) => {
       if (getUniversity(db, request.params.id) === null) {
         reply.code(404);
-        return { error: 'not found' };
+        return { error: "not found" };
       }
       try {
         return await complaints.getLeaves({
@@ -1317,11 +1323,11 @@ export const buildApp = async (
   );
 
   app.get<{ Params: { id: string } }>(
-    '/api/universities/:id/roots',
+    "/api/universities/:id/roots",
     async (request, reply) => {
       if (getUniversity(db, request.params.id) === null) {
         reply.code(404);
-        return { error: 'not found' };
+        return { error: "not found" };
       }
       try {
         return await complaints.getRoots({
@@ -1337,7 +1343,7 @@ export const buildApp = async (
   // valid membership proof receives the key; the proof is verified and then
   // discarded, and the key itself is never logged.
   app.post<{ Params: { id: string } }>(
-    '/api/universities/:id/community-key',
+    "/api/universities/:id/community-key",
     { preHandler: enrollmentProof },
     async (request, reply) => {
       try {
@@ -1360,11 +1366,11 @@ export const buildApp = async (
   // The UGC public key is public knowledge: students wrap staff-involved
   // payload and evidence keys for it (M060), universities wrap community
   // keys for it (M065).
-  app.get('/api/ugc/public-key', async (_request, reply) => {
+  app.get("/api/ugc/public-key", async (_request, reply) => {
     const publicKeyJwk = getUgcPublicKeyJwk(db);
     if (publicKeyJwk === null) {
       reply.code(404);
-      return { error: 'ugc public key not registered' };
+      return { error: "ugc public key not registered" };
     }
     // The database stores the JWK as JSON text; clients expect the parsed
     // object (the university metadata route keeps the text form).
@@ -1372,18 +1378,18 @@ export const buildApp = async (
       return { publicKeyJwk: JSON.parse(publicKeyJwk) as JsonWebKey };
     } catch {
       reply.code(500);
-      return { error: 'ugc public key is malformed' };
+      return { error: "ugc public key is malformed" };
     }
   });
 
-  app.get('/api/events', (request, reply) => {
+  app.get("/api/events", (request, reply) => {
     reply.hijack();
     reply.raw.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
     });
-    reply.raw.write('retry: 2500\n: connected\n\n');
+    reply.raw.write("retry: 2500\n: connected\n\n");
 
     const client = {
       write: (chunk: string) => reply.raw.write(chunk),
@@ -1391,7 +1397,7 @@ export const buildApp = async (
     };
     addClient(client);
 
-    request.raw.on('close', () => {
+    request.raw.on("close", () => {
       removeClient(client);
     });
   });
@@ -1399,14 +1405,14 @@ export const buildApp = async (
   // Dev/test helper for the SSE human test. It is not registered in a
   // production build or in automated tests (which use NODE_ENV=test).
   if (
-    process.env.NODE_ENV !== 'production' &&
-    process.env.NODE_ENV !== 'test'
+    process.env.NODE_ENV !== "production" &&
+    process.env.NODE_ENV !== "test"
   ) {
-    app.post('/api/events/publish', (request) => {
+    app.post("/api/events/publish", (request) => {
       const body = (request.body ?? {}) as { type?: string; id?: string };
       const event = {
-        type: typeof body.type === 'string' ? body.type : 'test.event',
-        id: typeof body.id === 'string' ? body.id : `evt-${Date.now()}`,
+        type: typeof body.type === "string" ? body.type : "test.event",
+        id: typeof body.id === "string" ? body.id : `evt-${Date.now()}`,
       };
       publish(event);
       return { ok: true, event };
@@ -1415,6 +1421,6 @@ export const buildApp = async (
 
   return app;
 };
-export { requireEnrollmentProof } from './hooks/requireEnrollmentProof.js';
+export { requireEnrollmentProof } from "./hooks/requireEnrollmentProof.js";
 
-export { publish } from './services/events.js';
+export { publish } from "./services/events.js";

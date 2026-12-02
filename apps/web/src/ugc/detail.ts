@@ -38,6 +38,8 @@ import {
   type ComplaintNoteLocator,
   uploadNoteBlob,
 } from "../lib/complaintNotes";
+import { renderUgcStatusControl } from "./statusControl";
+import { openUgcOnlyOutcome } from "./outcomeSeal";
 
 interface HistoryEntryView {
   status: Status;
@@ -60,6 +62,7 @@ interface ComplaintView {
   payloadLocator: string | null;
   outcomeHash: string | null;
   outcomeLocator?: string | null;
+  outcomeLocatorUgc?: string | null;
 }
 
 const authHeaders = (token: string): { authorization: string } => ({
@@ -279,6 +282,29 @@ export const renderUgcComplaintDetail = async (
     }),
   );
   wrapper.append(notesSection);
+
+  // M080: status control for UGC-owned complaints (staff-involved).
+  // Only the UGC owner can move these forward; the university sees only the
+  // redacted row with the new status.
+  if (complaint.ownerRole === "ugc") {
+    const ugcKey = getLoadedUgcKey();
+    if (ugcKey !== null) {
+      renderUgcStatusControl(wrapper, {
+        session,
+        complaintId: complaint.id,
+        universityId: complaint.universityId,
+        status: complaint.status,
+        ugcPublicKeyJwk: ugcKey.publicKeyJwk,
+        onUpdated: () => {
+          void renderUgcComplaintDetail(outlet, {
+            session,
+            complaintId,
+          });
+        },
+      });
+    }
+  }
+
   renderPayloadSection(wrapper, session, complaint);
 };
 
@@ -579,7 +605,13 @@ const renderPayloadSection = (
       });
       heading.remove();
       renderPayload(section, opened.payload);
-      renderOutcome(section, session, complaint, opened.communityKey);
+      renderOutcome(
+        section,
+        session,
+        complaint,
+        opened.communityKey,
+        ugcKey.privateKey,
+      );
       renderEvidence(section, opened.payload.evidence ?? [], ugcKey.privateKey);
     } catch (error) {
       heading.remove();
@@ -620,6 +652,7 @@ const renderOutcome = (
   session: StaffSession,
   complaint: ComplaintView,
   communityKey: Uint8Array | null,
+  ugcPrivateKey: CryptoKey | null,
 ): void => {
   if (complaint.status !== "finished") {
     return;
@@ -631,24 +664,61 @@ const renderOutcome = (
   outcome.append(note);
   section.append(outcome);
 
-  if (communityKey === null) {
+  const fetchBlobText = async (hash: string): Promise<string> => {
+    const response = await fetch(`/api/blobs/${hash}`, {
+      headers: authHeaders(session.token),
+    });
+    if (!response.ok) {
+      throw new Error(`blob status ${response.status}`);
+    }
+    return response.text();
+  };
+
+  // Try the community-key-sealed outcome first (readable by students and UGC).
+  if (communityKey !== null && complaint.outcomeLocator !== null) {
+    void (async () => {
+      const message = await openUgcOutcome({
+        outcomeLocator: complaint.outcomeLocator ?? null,
+        outcomeHash: complaint.outcomeHash,
+        communityKey,
+        fetchBlobText,
+      });
+      if (message !== null) {
+        const box = document.createElement("div");
+        box.className =
+          "mt-3 rounded-md border border-slate-200 bg-slate-50 p-3";
+        const text = document.createElement("p");
+        text.className = "text-sm text-slate-700";
+        text.textContent = message;
+        box.append(text);
+        outcome.append(box);
+        return;
+      }
+      // Community key didn't work; try the UGC-only sealed outcome.
+      renderUgcOnlyOutcome(outcome, complaint, ugcPrivateKey, fetchBlobText);
+    })();
+    return;
+  }
+
+  // No community key: try the UGC-only sealed outcome directly.
+  renderUgcOnlyOutcome(outcome, complaint, ugcPrivateKey, fetchBlobText);
+};
+
+/** Opens and renders the UGC-only sealed outcome (staff-involved complaints). */
+const renderUgcOnlyOutcome = (
+  outcome: HTMLElement,
+  complaint: ComplaintView,
+  ugcPrivateKey: CryptoKey | null,
+  fetchBlobText: (hash: string) => Promise<string>,
+): void => {
+  if (ugcPrivateKey === null || complaint.outcomeLocatorUgc === null) {
     return;
   }
   void (async () => {
-    const message = await openUgcOutcome({
-      outcomeLocator: complaint.outcomeLocator ?? null,
-      outcomeHash: complaint.outcomeHash,
-      communityKey,
-      fetchBlobText: async (hash) => {
-        const response = await fetch(`/api/blobs/${hash}`, {
-          headers: authHeaders(session.token),
-        });
-        if (!response.ok) {
-          throw new Error(`blob status ${response.status}`);
-        }
-        return response.text();
-      },
-    });
+    const message = await openUgcOnlyOutcome(
+      await fetchBlobText(complaint.outcomeLocatorUgc!),
+      ugcPrivateKey,
+    );
     if (message === null) {
       const warning = document.createElement("p");
       warning.className = "mt-1 text-xs text-danger";
