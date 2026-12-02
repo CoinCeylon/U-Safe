@@ -551,6 +551,23 @@ fixing agent did not commit anything; all changes are left for human review.
   summary without requiring the decryption key (aggregates only); the M060
   shared complaint overview stays reachable at `/complaints` (key required)
   until M077 replaces it with the full all-complaints list.
+- M077: the all-complaints list reuses the public `GET /api/complaints` with
+  the UGC officer token (no new server route): a null-university staff token
+  already resolves to the `ugc` viewer and receives every complaint
+  unredacted, and the public `GET /api/universities` supplies the university
+  names. Filtering, sorting, pinning and 25-row pagination run in the browser
+  (mirroring the M066 university dashboard) rather than extending
+  `ListComplaintsFilter`, because the UGC viewer already downloads the entire
+  national list. University names are never sent back to the server; the
+  client maps `universityId` to a name locally.
+- M077: pins are defined in `apps/web/src/ugc/complaintsView.ts` — a complaint
+  is pinned when it is escalated, urgent, or UGC-owned (staff-involved). Each
+  group is sorted by the chosen order and the pinned group is placed before
+  the rest, so pins stay at the top under every sort. The support column
+  shows a "Reached N" marker (SUPPORT_ALERT_THRESHOLD) purely as an
+  informational badge; M118 turns it into a real alert with an `alerted`
+  flag. The list needs no decryption key: rows carry only record fields,
+  never complaint text.
 
 
 - M067: the university detail page reads the `SealedEnvelope` written by the

@@ -2,7 +2,6 @@ import '../styles/app.css';
 import { createFrame } from '../ui/frame';
 import { createRouter } from '../lib/router';
 import { button } from '../ui/button';
-import { renderUgcComplaintOverview } from '../lib/complaintOverview';
 import { createLoginView } from '../university/login';
 import {
   clearSession,
@@ -14,6 +13,7 @@ import { renderUgcKeySetup } from './keySetup';
 import { renderUgcActions } from './actions';
 import { renderUgcUniversities } from './universities';
 import { renderUgcSummary } from './summary';
+import { renderUgcComplaints } from './complaints';
 import { clearLoadedUgcKey, getLoadedUgcKey } from './ugcKeys';
 
 const UGC_SESSION_KEY = 'usafe.ugc.session';
@@ -134,10 +134,10 @@ router.register('/', () =>
 );
 
 router.register('/complaints', () =>
-  requireOfficer((section) => {
+  requireOfficer((section, officer) => {
     section.textContent = 'Loading complaints…';
-    void renderUgcComplaintOverview(section);
-  }, true),
+    void renderUgcComplaints(section, officer);
+  }, false),
 );
 
 router.register('/keys', () => keySetupView());
