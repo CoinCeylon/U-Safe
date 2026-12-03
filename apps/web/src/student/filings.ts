@@ -92,13 +92,33 @@ export async function saveFilingReceipt(
   receipt: FilingReceipt,
   store?: Store,
 ): Promise<void> {
-  const opened = store ?? openStore();
-  const receipts = await loadFilingReceipts(opened);
+  let opened: Store;
+  try {
+    opened = store ?? openStore();
+  } catch (error) {
+    throw new Error(
+      `Could not open secure storage: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  let receipts: FilingReceipt[];
+  try {
+    receipts = await loadFilingReceipts(opened);
+  } catch (error) {
+    throw new Error(
+      `Could not read stored receipts: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
   if (receipts.some((entry) => entry.complaintId === receipt.complaintId)) {
     return;
   }
   receipts.push(receipt);
-  await opened.put(STORE_KEY, JSON.stringify(receipts));
+  try {
+    await opened.put(STORE_KEY, JSON.stringify(receipts));
+  } catch (error) {
+    throw new Error(
+      `Could not store filing receipt: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 /**
