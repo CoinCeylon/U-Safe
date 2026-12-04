@@ -19,6 +19,10 @@ import type {
   MarkEscalatedInput,
   MarkEscalatedResult,
   MembershipProof,
+  AddComplaintNoteInput,
+  AddComplaintNoteResult,
+  ListComplaintNotesInput,
+  ListComplaintNotesResult,
   ReopenComplaintInput,
   ReopenComplaintResult,
   SupportComplaintInput,
@@ -136,6 +140,25 @@ export interface LedgerAdapter {
    * `pending_investigation`, appending a history row with actor `ugc`.
    */
   reopenComplaint(input: ReopenComplaintInput): Promise<ReopenComplaintResult>;
+
+  /**
+   * Records a UGC note as a sealed blob locator.
+   *
+   * Who may call: UGC staff only (the server route enforces this).
+   * Reveals: nothing about any student, and not the note text. The locator is
+   * the hash of a blob the portal already sealed with the university community
+   * key. Outcome locators already stored in `ml_notes` are not notes.
+   */
+  addNote(input: AddComplaintNoteInput): Promise<AddComplaintNoteResult>;
+
+  /**
+   * Lists UGC note locators for a complaint.
+   *
+   * Who may call: the same role rules as `getComplaint`.
+   * Reveals: blob hashes and timestamps only. The outcome blob, if one was
+   * also written into `ml_notes`, is omitted.
+   */
+  listNotes(input: ListComplaintNotesInput): Promise<ListComplaintNotesResult>;
 
   /**
    * Lists complaints with role-aware filtering.

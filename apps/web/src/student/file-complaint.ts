@@ -767,7 +767,7 @@ function renderSubmissionFlow(
         // button then resumes without re-uploading anything.
         const message = isOfflineError(error.stepCause)
           ? OFFLINE_MESSAGE
-          : `Step "${labelForStep(error.step)}" failed: ${error.message}`;
+          : `Step "${labelForStep(error.step)}" failed: ${error.message || 'Unknown error'}`;
         fail(message, error.step);
       } else if (error instanceof FilingLimitError) {
         status.className = 'text-sm text-warning';

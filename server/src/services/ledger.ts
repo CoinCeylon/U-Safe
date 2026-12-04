@@ -16,6 +16,10 @@ import type {
   ListComplaintsFilter,
   ListComplaintsResult,
   MembershipProof,
+  AddComplaintNoteInput,
+  AddComplaintNoteResult,
+  ListComplaintNotesInput,
+  ListComplaintNotesResult,
   ReopenComplaintInput,
   ReopenComplaintResult,
   SupportComplaintInput,
@@ -60,6 +64,8 @@ export interface ComplaintLedger {
   ): Promise<SupportComplaintResult>;
   updateStatus(input: UpdateStatusInput): Promise<UpdateStatusResult>;
   reopenComplaint(input: ReopenComplaintInput): Promise<ReopenComplaintResult>;
+  addNote(input: AddComplaintNoteInput): Promise<AddComplaintNoteResult>;
+  listNotes(input: ListComplaintNotesInput): Promise<ListComplaintNotesResult>;
   listComplaints(filter: ListComplaintsFilter): Promise<ListComplaintsResult>;
   getComplaint(input: GetComplaintInput): Promise<GetComplaintResult>;
   getHistory(input: GetHistoryInput): Promise<GetHistoryResult>;

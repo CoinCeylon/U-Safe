@@ -38,7 +38,7 @@ export interface UgcComplaintFilters {
   minSupport: number;
 }
 
-export type UgcSort = 'newest' | 'oldest' | 'supported' | 'deadline';
+export type UgcSort = "newest" | "oldest" | "supported" | "deadline";
 
 export const UGC_COMPLAINTS_PAGE_SIZE = 25;
 
@@ -51,35 +51,33 @@ export interface UgcComplaintsView {
 
 export interface PinBadgeDescriptor {
   label: string;
-  variant: 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
+  variant: "neutral" | "primary" | "success" | "warning" | "danger";
 }
 
-/**
- * A complaint is pinned when it needs UGC attention at a glance: it is
- * escalated (deadline breached), urgent, or owned by the UGC because staff
- * are involved.
- */
-export const isPinned = (complaint: UgcComplaint): boolean =>
-  complaint.escalated ||
-  complaint.urgency === 'urgent' ||
-  complaint.ownerRole === 'ugc';
-
 /** The badges that mark a pinned row, in display order. */
-export const pinBadges = (
-  complaint: UgcComplaint,
-): PinBadgeDescriptor[] => {
+export const pinBadges = (complaint: UgcComplaint): PinBadgeDescriptor[] => {
   const badges: PinBadgeDescriptor[] = [];
   if (complaint.escalated) {
-    badges.push({ label: 'Escalated', variant: 'danger' });
+    badges.push({ label: "Escalated", variant: "danger" });
   }
-  if (complaint.urgency === 'urgent') {
-    badges.push({ label: 'Urgent', variant: 'warning' });
+  if (complaint.urgency === "urgent") {
+    badges.push({ label: "Urgent", variant: "warning" });
   }
-  if (complaint.ownerRole === 'ugc') {
-    badges.push({ label: 'UGC-owned', variant: 'primary' });
+  if (complaint.ownerRole === "ugc") {
+    badges.push({ label: "UGC-owned", variant: "primary" });
+  }
+  if (complaint.reopened) {
+    badges.push({ label: "Reopened", variant: "warning" });
   }
   return badges;
 };
+
+/** True when a complaint needs UGC attention at a glance. */
+export const isPinned = (complaint: UgcComplaint): boolean =>
+  complaint.escalated ||
+  complaint.urgency === "urgent" ||
+  complaint.ownerRole === "ugc" ||
+  complaint.reopened;
 
 /**
  * Support count threshold marker for the support column. Returns the badge
@@ -89,8 +87,7 @@ export const pinBadges = (
 export const supportThresholdMarker = (
   supportCount: number,
   threshold: number,
-): string | null =>
-  supportCount >= threshold ? `Reached ${threshold}` : null;
+): string | null => (supportCount >= threshold ? `Reached ${threshold}` : null);
 
 const timeOf = (iso: string): number => new Date(iso).getTime();
 
@@ -107,44 +104,44 @@ export const applyUgcComplaintsView = (
   pageSize: number = UGC_COMPLAINTS_PAGE_SIZE,
 ): UgcComplaintsView => {
   const filtered = complaints.filter((complaint) => {
-    if (filters.university !== '' && complaint.universityId !== filters.university) {
+    if (
+      filters.university !== "" &&
+      complaint.universityId !== filters.university
+    ) {
       return false;
     }
-    if (filters.status !== '' && complaint.status !== filters.status) {
+    if (filters.status !== "" && complaint.status !== filters.status) {
       return false;
     }
-    if (filters.category !== '' && complaint.category !== filters.category) {
+    if (filters.category !== "" && complaint.category !== filters.category) {
       return false;
     }
-    if (filters.urgency !== '' && complaint.urgency !== filters.urgency) {
+    if (filters.urgency !== "" && complaint.urgency !== filters.urgency) {
       return false;
     }
     if (filters.escalatedOnly && !complaint.escalated) {
       return false;
     }
-    if (filters.ugcOwnedOnly && complaint.ownerRole !== 'ugc') {
+    if (filters.ugcOwnedOnly && complaint.ownerRole !== "ugc") {
       return false;
     }
-    if (
-      filters.minSupport > 0 &&
-      complaint.supportCount < filters.minSupport
-    ) {
+    if (filters.minSupport > 0 && complaint.supportCount < filters.minSupport) {
       return false;
     }
     return true;
   });
 
   const comparator = (a: UgcComplaint, b: UgcComplaint): number => {
-    if (sort === 'oldest') {
+    if (sort === "oldest") {
       return timeOf(a.createdAt) - timeOf(b.createdAt);
     }
-    if (sort === 'supported') {
+    if (sort === "supported") {
       return (
         b.supportCount - a.supportCount ||
         timeOf(b.createdAt) - timeOf(a.createdAt)
       );
     }
-    if (sort === 'deadline') {
+    if (sort === "deadline") {
       return timeOf(a.deadlineAt) - timeOf(b.deadlineAt);
     }
     return timeOf(b.createdAt) - timeOf(a.createdAt);
@@ -175,7 +172,7 @@ export const formatAge = (createdAt: string, now: number): string => {
   const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
   if (days < 1) {
     const hours = Math.floor(diffMs / (1000 * 60 * 60));
-    return hours === 0 ? 'just now' : `${hours}h ago`;
+    return hours === 0 ? "just now" : `${hours}h ago`;
   }
   return `${days}d ago`;
 };

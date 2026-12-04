@@ -10,24 +10,28 @@
 // offers the next forward transition only, and the status history sits at the
 // bottom.
 
-import { badge, statusBadge } from '../ui/badge';
-import { card } from '../ui/card';
-import type { Status } from '@usafe/shared';
+import { badge, statusBadge } from "../ui/badge";
+import { card } from "../ui/card";
+import type { Status } from "@usafe/shared";
 import {
   type ComplaintPayload,
   type EvidenceManifestEntry,
-} from '@usafe/shared';
-import { openCommunityEnvelope } from '../lib/sealedEnvelope';
-import type { StaffSession } from './auth';
-import { getLoadedRoleKey } from './staffKeys';
-import { getLoadedCommunityKey } from './communityKeyAccess';
-import { communityKeyGate } from './communityKeyGate';
-import { renderStatusControl } from './statusControl';
+} from "@usafe/shared";
+import { openCommunityEnvelope } from "../lib/sealedEnvelope";
+import {
+  fetchComplaintNotes,
+  renderComplaintNotes,
+} from "../lib/complaintNotes";
+import type { StaffSession } from "./auth";
+import { getLoadedRoleKey } from "./staffKeys";
+import { getLoadedCommunityKey } from "./communityKeyAccess";
+import { communityKeyGate } from "./communityKeyGate";
+import { renderStatusControl } from "./statusControl";
 import {
   decryptEvidenceBlob,
   unwrapEvidenceFileKey,
   verifyEvidenceIntegrity,
-} from './evidenceCrypto';
+} from "./evidenceCrypto";
 
 interface HistoryEntryView {
   status: Status;
@@ -64,18 +68,18 @@ export const renderComplaintDetail = async (
   outlet: HTMLElement,
   { session, complaintId }: ComplaintDetailOptions,
 ): Promise<void> => {
-  const back = document.createElement('a');
-  back.href = '#/complaints';
-  back.className = 'text-sm text-primary underline';
-  back.textContent = 'Back to complaints';
+  const back = document.createElement("a");
+  back.href = "#/complaints";
+  back.className = "text-sm text-primary underline";
+  back.textContent = "Back to complaints";
 
-  const wrapper = document.createElement('div');
-  wrapper.className = 'flex flex-col gap-3';
+  const wrapper = document.createElement("div");
+  wrapper.className = "flex flex-col gap-3";
   wrapper.append(back);
 
-  const loading = document.createElement('p');
-  loading.className = 'text-sm text-slate-600';
-  loading.textContent = 'Loading complaint…';
+  const loading = document.createElement("p");
+  loading.className = "text-sm text-slate-600";
+  loading.textContent = "Loading complaint…";
   wrapper.append(loading);
   outlet.replaceChildren(wrapper);
 
@@ -86,13 +90,12 @@ export const renderComplaintDetail = async (
       fetch(`/api/complaints/${encodeURIComponent(complaintId)}`, {
         headers: authHeaders(session.token),
       }),
-      fetch(
-        `/api/complaints/${encodeURIComponent(complaintId)}/history`,
-        { headers: authHeaders(session.token) },
-      ),
+      fetch(`/api/complaints/${encodeURIComponent(complaintId)}/history`, {
+        headers: authHeaders(session.token),
+      }),
     ]);
     if (complaintResponse.status === 404) {
-      throw new Error('This complaint does not exist.');
+      throw new Error("This complaint does not exist.");
     }
     if (!complaintResponse.ok || !historyResponse.ok) {
       throw new Error(
@@ -106,16 +109,16 @@ export const renderComplaintDetail = async (
       entries?: HistoryEntryView[];
     };
     if (complaintBody.complaint === undefined) {
-      throw new Error('The complaint record was malformed.');
+      throw new Error("The complaint record was malformed.");
     }
     complaint = complaintBody.complaint;
     history = historyBody.entries ?? [];
   } catch (error) {
     loading.remove();
-    const message = document.createElement('p');
-    message.className = 'text-sm text-danger';
+    const message = document.createElement("p");
+    message.className = "text-sm text-danger";
     message.textContent =
-      error instanceof Error ? error.message : 'Could not load the complaint.';
+      error instanceof Error ? error.message : "Could not load the complaint.";
     wrapper.append(message);
     return;
   }
@@ -128,12 +131,12 @@ export const renderComplaintDetail = async (
   if (complaint.ownerRole === undefined) {
     wrapper.append(
       card(
-        'Handled by the UGC',
+        "Handled by the UGC",
         (() => {
-          const text = document.createElement('p');
-          text.className = 'text-sm text-slate-600';
+          const text = document.createElement("p");
+          text.className = "text-sm text-slate-600";
           text.textContent =
-            'This complaint involves a staff member, so the UGC handles it. The university sees only its status and support count.';
+            "This complaint involves a staff member, so the UGC handles it. The university sees only its status and support count.";
           return text;
         })(),
       ),
@@ -146,7 +149,7 @@ export const renderComplaintDetail = async (
     void renderComplaintDetail(outlet, { session, complaintId: complaint.id });
   };
   const universityId =
-    session.staff.universityId ?? complaint.universityId ?? '';
+    session.staff.universityId ?? complaint.universityId ?? "";
 
   // M068: forward-only status control for university-owned complaints.
   renderStatusControl(wrapper, {
@@ -158,6 +161,32 @@ export const renderComplaintDetail = async (
   });
 
   wrapper.append(renderHistory(history));
+
+  // M079: UGC notes are sealed with the community key and readable here.
+  const communityKey = getLoadedCommunityKey();
+  void (async () => {
+    let notes: Array<{ sealedBlobHash: string; at: string }> = [];
+    try {
+      notes = await fetchComplaintNotes(complaint.id, {
+        universityId: universityId,
+      });
+    } catch {
+      notes = [];
+    }
+    const notesSection = renderComplaintNotes(
+      notes,
+      communityKey,
+      async (hash) => {
+        const response = await fetch(`/api/blobs/${hash}`);
+        if (!response.ok) {
+          throw new Error(`blob status ${response.status}`);
+        }
+        return response.text();
+      },
+    );
+    wrapper.append(notesSection);
+  })();
+
   renderPayloadSection(wrapper, complaint, universityId, rerender);
 };
 
@@ -167,37 +196,37 @@ const renderHeader = (complaint: ComplaintView): HTMLElement =>
   card(
     `Complaint ${complaint.id}`,
     (() => {
-      const line = document.createElement('p');
-      line.className = 'text-sm text-slate-600';
+      const line = document.createElement("p");
+      line.className = "text-sm text-slate-600";
       line.textContent =
         `Filed ${formatDate(complaint.createdAt)}` +
         (complaint.deadlineAt === undefined
-          ? ''
+          ? ""
           : ` · deadline ${formatDate(complaint.deadlineAt)}`);
-      line.append(document.createElement('br'));
-      const supports = document.createElement('span');
-      supports.textContent = `${complaint.supportCount} ${complaint.supportCount === 1 ? 'student supports' : 'students support'} this complaint`;
+      line.append(document.createElement("br"));
+      const supports = document.createElement("span");
+      supports.textContent = `${complaint.supportCount} ${complaint.supportCount === 1 ? "student supports" : "students support"} this complaint`;
       line.append(supports);
       return line;
     })(),
     (() => {
-      const badges = document.createElement('div');
-      badges.className = 'mt-2 flex flex-wrap gap-1';
+      const badges = document.createElement("div");
+      badges.className = "mt-2 flex flex-wrap gap-1";
       badges.append(statusBadge(complaint.status));
       if (complaint.urgency !== undefined) {
         badges.append(
           badge(
             complaint.urgency,
-            complaint.urgency === 'urgent' ? 'danger' : 'neutral',
+            complaint.urgency === "urgent" ? "danger" : "neutral",
           ),
         );
       }
-      badges.append(badge(titleCase(complaint.category), 'neutral'));
+      badges.append(badge(titleCase(complaint.category), "neutral"));
       if (complaint.escalated === true) {
-        badges.append(badge('Overdue', 'danger'));
+        badges.append(badge("Overdue", "danger"));
       }
       if (complaint.reopened === true) {
-        badges.append(badge('Reopened', 'warning'));
+        badges.append(badge("Reopened", "warning"));
       }
       return badges;
     })(),
@@ -205,18 +234,18 @@ const renderHeader = (complaint: ComplaintView): HTMLElement =>
 
 const renderHistory = (history: HistoryEntryView[]): HTMLElement =>
   card(
-    'Status history',
+    "Status history",
     (() => {
       if (history.length === 0) {
-        const empty = document.createElement('p');
-        empty.className = 'text-sm text-slate-500';
-        empty.textContent = 'No status changes yet.';
+        const empty = document.createElement("p");
+        empty.className = "text-sm text-slate-500";
+        empty.textContent = "No status changes yet.";
         return empty;
       }
-      const list = document.createElement('ol');
-      list.className = 'space-y-1 text-sm text-slate-600';
+      const list = document.createElement("ol");
+      list.className = "space-y-1 text-sm text-slate-600";
       for (const entry of history) {
-        const item = document.createElement('li');
+        const item = document.createElement("li");
         item.textContent = `${formatDate(entry.at)} — ${actorLabel(entry.actorRole)}: ${statusLabel(entry.status)}`;
         list.append(item);
       }
@@ -234,19 +263,22 @@ const renderPayloadSection = (
   universityId: string,
   onCommunityKeyUnlocked: () => void,
 ): void => {
-  const section = document.createElement('div');
-  section.className = 'flex flex-col gap-3';
+  const section = document.createElement("div");
+  section.className = "flex flex-col gap-3";
   wrapper.append(section);
 
-  if (complaint.payloadLocator === null || complaint.payloadLocator === undefined) {
+  if (
+    complaint.payloadLocator === null ||
+    complaint.payloadLocator === undefined
+  ) {
     section.append(
       card(
-        'Encrypted payload',
+        "Encrypted payload",
         (() => {
-          const text = document.createElement('p');
-          text.className = 'text-sm text-slate-600';
+          const text = document.createElement("p");
+          text.className = "text-sm text-slate-600";
           text.textContent =
-            'No encrypted payload was uploaded for this complaint, so there is nothing to decrypt. Real submissions store the description here.';
+            "No encrypted payload was uploaded for this complaint, so there is nothing to decrypt. Real submissions store the description here.";
           return text;
         })(),
       ),
@@ -262,9 +294,9 @@ const renderPayloadSection = (
 
   const locator = complaint.payloadLocator;
 
-  const heading = document.createElement('p');
-  heading.className = 'text-sm font-medium text-slate-600';
-  heading.textContent = 'Decrypting the sealed payload…';
+  const heading = document.createElement("p");
+  heading.className = "text-sm font-medium text-slate-600";
+  heading.textContent = "Decrypting the sealed payload…";
   section.append(heading);
 
   void (async () => {
@@ -275,10 +307,12 @@ const renderPayloadSection = (
       renderEvidence(section, payload.evidence ?? []);
     } catch (error) {
       heading.remove();
-      section.append(integrityWarning(
-        'The payload could not be decrypted or verified. It may have been tampered with, or the community key does not match this complaint.',
-        error,
-      ));
+      section.append(
+        integrityWarning(
+          "The payload could not be decrypted or verified. It may have been tampered with, or the community key does not match this complaint.",
+          error,
+        ),
+      );
     }
   })();
 };
@@ -289,17 +323,19 @@ const fetchAndOpenPayload = async (
 ): Promise<ComplaintPayload> => {
   const response = await fetch(`/api/blobs/${locator}`);
   if (!response.ok) {
-    throw new Error(`The payload blob could not be fetched (status ${response.status}).`);
+    throw new Error(
+      `The payload blob could not be fetched (status ${response.status}).`,
+    );
   }
   const payload = (await openCommunityEnvelope(
     new Uint8Array(await response.arrayBuffer()),
     communityKey,
   )) as Partial<ComplaintPayload>;
   if (
-    typeof payload.description !== 'string' ||
+    typeof payload.description !== "string" ||
     !Array.isArray(payload.evidence)
   ) {
-    throw new Error('The decrypted payload has an unexpected format.');
+    throw new Error("The decrypted payload has an unexpected format.");
   }
   return payload as ComplaintPayload;
 };
@@ -308,23 +344,23 @@ const renderPayload = (
   section: HTMLElement,
   payload: ComplaintPayload,
 ): void => {
-  const description = card('Description');
-  const text = document.createElement('p');
-  text.className = 'whitespace-pre-wrap text-sm text-slate-700';
+  const description = card("Description");
+  const text = document.createElement("p");
+  text.className = "whitespace-pre-wrap text-sm text-slate-700";
   text.textContent = payload.description;
   description.append(text);
   section.append(description);
 
   if (
     payload.accusedPersonDetails !== undefined &&
-    payload.accusedPersonDetails !== ''
+    payload.accusedPersonDetails !== ""
   ) {
     const accused = card(
-      'Accused person details',
+      "Accused person details",
       (() => {
-        const inner = document.createElement('p');
-        inner.className = 'whitespace-pre-wrap text-sm text-slate-700';
-        inner.textContent = payload.accusedPersonDetails ?? '';
+        const inner = document.createElement("p");
+        inner.className = "whitespace-pre-wrap text-sm text-slate-700";
+        inner.textContent = payload.accusedPersonDetails ?? "";
         return inner;
       })(),
     );
@@ -345,17 +381,17 @@ const renderEvidence = (
   }
 
   const privateKey = getLoadedRoleKey()?.privateKey ?? null;
-  const heading = document.createElement('h3');
-  heading.className = 'text-base font-semibold text-slate-900';
-  heading.textContent = `Evidence (${evidence.length} ${evidence.length === 1 ? 'file' : 'files'})`;
-  const list = document.createElement('div');
-  list.className = 'flex flex-col gap-3';
+  const heading = document.createElement("h3");
+  heading.className = "text-base font-semibold text-slate-900";
+  heading.textContent = `Evidence (${evidence.length} ${evidence.length === 1 ? "file" : "files"})`;
+  const list = document.createElement("div");
+  list.className = "flex flex-col gap-3";
   section.append(heading, list);
 
   for (const entry of evidence) {
-    const item = document.createElement('div');
+    const item = document.createElement("div");
     item.className =
-      'rounded-lg border border-slate-200 bg-white p-4 shadow-sm flex flex-col gap-2';
+      "rounded-lg border border-slate-200 bg-white p-4 shadow-sm flex flex-col gap-2";
     list.append(item);
     renderEvidenceItem(item, entry, privateKey);
   }
@@ -366,25 +402,25 @@ const renderEvidenceItem = (
   entry: EvidenceManifestEntry,
   privateKey: CryptoKey | null,
 ): void => {
-  const name = document.createElement('p');
-  name.className = 'text-sm font-medium text-slate-900';
+  const name = document.createElement("p");
+  name.className = "text-sm font-medium text-slate-900";
   name.textContent = entry.name;
-  const meta = document.createElement('p');
-  meta.className = 'text-xs text-slate-500';
+  const meta = document.createElement("p");
+  meta.className = "text-xs text-slate-500";
   meta.textContent = `${entry.type} · ${formatBytes(entry.size)}`;
   item.append(name, meta);
 
   if (privateKey === null) {
     const warning = integrityWarning(
-      'The university private key is not loaded in this tab, so this file cannot be decrypted.',
+      "The university private key is not loaded in this tab, so this file cannot be decrypted.",
     );
     item.append(warning);
     return;
   }
 
-  const status = document.createElement('p');
-  status.className = 'text-xs text-slate-500';
-  status.textContent = 'Fetching and decrypting…';
+  const status = document.createElement("p");
+  status.className = "text-xs text-slate-500";
+  status.textContent = "Fetching and decrypting…";
   item.append(status);
 
   void (async () => {
@@ -396,7 +432,7 @@ const renderEvidenceItem = (
       const blob = new Uint8Array(await response.arrayBuffer());
       const wrappedKey = entry.wrappedKeys.university;
       if (wrappedKey === undefined) {
-        throw new Error('no university-wrapped key in the manifest');
+        throw new Error("no university-wrapped key in the manifest");
       }
       const fileKey = await unwrapEvidenceFileKey(wrappedKey, privateKey);
       const plain = await decryptEvidenceBlob(blob, fileKey, entry.size);
@@ -406,9 +442,9 @@ const renderEvidenceItem = (
       if (!integrity.ok) {
         item.append(
           integrityWarning(
-            integrity.reason === 'size'
-              ? 'Integrity check failed: the decrypted size does not match the manifest.'
-              : 'Integrity check failed: the encrypted file hash does not match the manifest. This file was tampered with.',
+            integrity.reason === "size"
+              ? "Integrity check failed: the decrypted size does not match the manifest."
+              : "Integrity check failed: the encrypted file hash does not match the manifest. This file was tampered with.",
           ),
         );
         return;
@@ -420,7 +456,7 @@ const renderEvidenceItem = (
       status.remove();
       item.append(
         integrityWarning(
-          'Integrity check failed: the blob could not be decrypted. It may have been tampered with.',
+          "Integrity check failed: the blob could not be decrypted. It may have been tampered with.",
           error,
         ),
       );
@@ -435,47 +471,48 @@ const fileView = (
   const blob = new Blob([plain as unknown as BlobPart], { type: entry.type });
   const url = URL.createObjectURL(blob);
 
-  if (entry.type.startsWith('image/')) {
-    const image = document.createElement('img');
+  if (entry.type.startsWith("image/")) {
+    const image = document.createElement("img");
     image.src = url;
     image.alt = entry.name;
-    image.className = 'max-h-96 rounded-md border border-slate-200 object-contain';
+    image.className =
+      "max-h-96 rounded-md border border-slate-200 object-contain";
     return image;
   }
-  if (entry.type.startsWith('video/')) {
-    const video = document.createElement('video');
+  if (entry.type.startsWith("video/")) {
+    const video = document.createElement("video");
     video.src = url;
     video.controls = true;
-    video.className = 'max-h-96 rounded-md border border-slate-200';
+    video.className = "max-h-96 rounded-md border border-slate-200";
     return video;
   }
 
-  const link = document.createElement('a');
+  const link = document.createElement("a");
   link.href = url;
   link.download = entry.name;
   link.className =
-    'inline-flex w-fit rounded-md border border-primary bg-white px-3 py-2 text-sm font-medium text-primary hover:bg-primary-light';
-  link.textContent = 'Download file';
+    "inline-flex w-fit rounded-md border border-primary bg-white px-3 py-2 text-sm font-medium text-primary hover:bg-primary-light";
+  link.textContent = "Download file";
   return link;
 };
 
 const integrityTick = (): HTMLElement => {
-  const tick = badge('Integrity verified', 'success');
-  tick.className += ' w-fit';
+  const tick = badge("Integrity verified", "success");
+  tick.className += " w-fit";
   return tick;
 };
 
 const integrityWarning = (message: string, error?: unknown): HTMLElement => {
-  const warning = document.createElement('div');
+  const warning = document.createElement("div");
   warning.className =
-    'flex items-start gap-2 rounded-md border border-danger bg-danger-light p-3 text-sm text-danger';
-  warning.setAttribute('role', 'alert');
+    "flex items-start gap-2 rounded-md border border-danger bg-danger-light p-3 text-sm text-danger";
+  warning.setAttribute("role", "alert");
   warning.textContent = message;
   if (error !== undefined) {
-    const detail = document.createElement('p');
-    detail.className = 'sr-only';
+    const detail = document.createElement("p");
+    detail.className = "sr-only";
     detail.textContent =
-      error instanceof Error ? error.message : 'unknown decryption error';
+      error instanceof Error ? error.message : "unknown decryption error";
     warning.append(detail);
   }
   return warning;
@@ -486,16 +523,16 @@ const integrityWarning = (message: string, error?: unknown): HTMLElement => {
 // ---------------------------------------------------------------------------
 
 const titleCase = (value: string): string =>
-  value.charAt(0).toUpperCase() + value.slice(1).replace('_', ' ');
+  value.charAt(0).toUpperCase() + value.slice(1).replace("_", " ");
 
-const statusLabel = (status: Status): string => status.replaceAll('_', ' ');
+const statusLabel = (status: Status): string => status.replaceAll("_", " ");
 
 const actorLabel = (role: string): string => {
   const labels: Record<string, string> = {
-    student: 'Student',
-    university: 'University',
-    ugc: 'UGC',
-    system: 'System',
+    student: "Student",
+    university: "University",
+    ugc: "UGC",
+    system: "System",
   };
   return labels[role] ?? role;
 };
@@ -506,9 +543,9 @@ const formatBytes = (bytes: number): string => {
   if (bytes < 1024) {
     return `${bytes} B`;
   }
-  const units = ['KiB', 'MiB', 'GiB'];
+  const units = ["KiB", "MiB", "GiB"];
   let value = bytes;
-  let unit = 'B';
+  let unit = "B";
   for (const next of units) {
     if (value < 1024) {
       break;

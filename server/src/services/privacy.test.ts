@@ -49,9 +49,9 @@ describe('privacy lint', () => {
     const appSource = readFileSync(join(srcDir, 'app.ts'), 'utf8');
     expect(appSource).toContain('statusCode: reply.statusCode');
     expect(appSource).toContain('durationMs: reply.elapsedTime');
-    const hook = appSource.match(/app\.addHook\('onResponse'[\s\S]*?done\(\);/)?.[0] ?? '';
+    const hook = appSource.match(/app\.addHook\(['"]onResponse['"][\s\S]*?done\(\);/)?.[0] ?? '';
     // The pathname is derived from request.url with the query string removed.
-    expect(hook).toContain("new URL(request.url, 'http://localhost').pathname");
+    expect(hook).toContain("new URL(request.url, \"http://localhost\").pathname");
     expect(hook).not.toContain('path: request.url,');
     expect(hook).not.toMatch(/request\.body/);
     expect(hook).not.toContain('query');
