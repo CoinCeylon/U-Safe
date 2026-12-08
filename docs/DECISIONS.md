@@ -655,3 +655,16 @@ fixing agent did not commit anything; all changes are left for human review.
   all leaves and building the path locally, so the leaf index is never sent as
   a separate proof field. `computeCredential` is retained (and unit-tested) as
   the pure local path-building helper.
+
+- **M100 authority circuits:** `contracts/compact/src/authority.compact`
+  implements pure authority-check circuits
+  (`checkAuthority`, `registerUniversity`, `setCeiling`, `suspendUniversity`,
+  `reinstateUniversity`) where each returns
+  `keccak256(secret witness) == expectedKey`, so a wrong secret key is
+  rejected. Compact v0.29 has no generic `State<T>` ledger type (only specific
+  types such as `Counter`), so the expected authority key is modelled as a
+  circuit input parameter rather than read from on-chain state; the
+  state-modifying effects are applied by the caller once the check passes.
+  Circuits are directly callable through the generated `pureCircuits` bindings
+  and tested with a simulator test in
+  `packages/chain/src/midnight/authority.test.ts`.
