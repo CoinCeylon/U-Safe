@@ -31,6 +31,9 @@
     "try:blob": "npm run try:blob -w server",
     "try:event": "npm run try:event -w server",
     "midnight:ping": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; tsx scripts/midnightping.ts'",
+    "proof:up": "docker compose -f infra/proof-server/docker-compose.yml up -d",
+    "proof:down": "docker compose -f infra/proof-server/docker-compose.yml down",
+    "proof:health": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; tsx scripts/proof-health.ts'",
     "try:forge": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; tsx scripts/try-forge.ts'",
     "try:duplicate": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; tsx scripts/try-duplicate.ts'",
     "try:expire-grace": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; tsx scripts/try-expire-grace.ts'"
