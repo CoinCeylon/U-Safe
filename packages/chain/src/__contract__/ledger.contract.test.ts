@@ -8,7 +8,10 @@
 import { randomBytes } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import { createMockLedgerContext, type LedgerContractContext } from './mockContext.js';
-import { createMidnightLedgerContext } from '../midnight/ledger.js';
+import {
+  createMidnightLedgerContext,
+  isMidnightConfigured,
+} from '../midnight/ledger.js';
 
 export function runLedgerContractTests(
   name: string,
@@ -106,5 +109,16 @@ runLedgerContractTests('MockLedger', () => createMockLedgerContext());
 
 // Run against the real Midnight adapter only when explicitly enabled.
 if (process.env.RUN_CHAIN_TESTS === '1') {
-  runLedgerContractTests('MidnightLedger', () => createMidnightLedgerContext());
+  if (isMidnightConfigured()) {
+    runLedgerContractTests('MidnightLedger', () =>
+      createMidnightLedgerContext(),
+    );
+  } else {
+    // Graceful skip: RUN_CHAIN_TESTS=1 but no testnet is configured.
+    console.warn(
+      'RUN_CHAIN_TESTS=1 but Midnight is not configured (set MIDNIGHT_NODE_URL, ' +
+        'MIDNIGHT_INDEXER_URL and MIDNIGHT_CONTRACT_ADDRESS); skipping the ' +
+        'MidnightLedger contract suite.',
+    );
+  }
 }

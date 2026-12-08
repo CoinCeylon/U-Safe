@@ -115,6 +115,18 @@ export class MidnightLedger implements LedgerAdapter {
 }
 
 /**
+ * True when the env needed to run the shared contract suite against the real
+ * Midnight adapter is present (node, indexer and a deployed contract).
+ */
+export function isMidnightConfigured(): boolean {
+  return [
+    process.env.MIDNIGHT_NODE_URL,
+    process.env.MIDNIGHT_INDEXER_URL,
+    process.env.MIDNIGHT_CONTRACT_ADDRESS,
+  ].every((value) => typeof value === 'string' && value.trim() !== '');
+}
+
+/**
  * Builds a `MidnightLedger` context for the shared contract suite. Requires a
  * deployed testnet contract and funded sponsor wallet; throws with the missing
  * settings otherwise. Only called when `RUN_CHAIN_TESTS=1`.
