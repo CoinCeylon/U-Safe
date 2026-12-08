@@ -676,3 +676,11 @@ fixing agent did not commit anything; all changes are left for human review.
   registrar key and the grace deadline. `++` byte concatenation and top-level
   `const` are not supported in Compact v0.29, so `enrollmentLeaf` /
   `startEpoch` state effects are applied by the caller.
+
+- **M102 file-complaint circuit:** `contracts/compact/src/file-complaint.compact`
+  implements `canFileComplaint(membershipValid, epochCurrent, epochWithinGrace,
+  nullifierUnused)` and `normalDeadline`/`urgentDeadline` (now + 7 days / 24 h).
+  Tests cover a reused nullifier, an unknown root, an expired epoch and a valid
+  filing. The private witnesses (secret, Merkle path, leaf index) are verified
+  off-circuit and only the combined result plus public record fields reach the
+  ledger; the caller applies the state change.

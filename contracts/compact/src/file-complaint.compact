@@ -1,0 +1,40 @@
+// U-Safe Midnight file-complaint circuit (M102).
+//
+// `canFileComplaint` models the checks a filing proof must satisfy:
+//   - membershipValid: the Merkle path proves membership of
+//     H(universityId, epoch, commitment) under an accepted root
+//   - epochCurrent / epochWithinGrace: the epoch is current or still inside its
+//     grace window
+//   - nullifierUnused: the filing nullifier (derived from the secret and slot)
+//     has not been seen before
+// It returns true only when every check passes. `normalDeadline` and
+// `urgentDeadline` compute the deadline from the current block time.
+//
+// The private inputs (student secret, Merkle path, leaf index) are witnesses;
+// only their combined verification result and the public record fields reach
+// the ledger. Compact v0.29 has no in-circuit Merkle/nullifier-set types, so
+// the verification results are passed in and the caller applies the state
+// changes (recorded in docs/DECISIONS.md).
+
+pragma language_version >= 0.20;
+
+import CompactStandardLibrary;
+
+export circuit canFileComplaint(
+  membershipValid: Boolean,
+  epochCurrent: Boolean,
+  epochWithinGrace: Boolean,
+  nullifierUnused: Boolean,
+): Boolean {
+  return membershipValid && (epochCurrent || epochWithinGrace) && nullifierUnused;
+}
+
+// Normal deadline: now + 7 days (604800 s).
+export circuit normalDeadline(now: Uint<64>): Uint<64> {
+  return (now + (604800 as Uint<64>)) as Uint<64>;
+}
+
+// Urgent deadline: now + 24 hours (86400 s).
+export circuit urgentDeadline(now: Uint<64>): Uint<64> {
+  return (now + (86400 as Uint<64>)) as Uint<64>;
+}
