@@ -733,3 +733,13 @@ fixing agent did not commit anything; all changes are left for human review.
   fund a fresh throwaway wallet per action from the sponsor so wallet addresses
   cannot be linked across actions. Live on-chain verification is blocked on the
   funded testnet setup (docs/BLOCKERS.md).
+
+- **M110 indexer events to SSE:** `server/src/services/indexerEvents.ts`
+  translates indexer state changes into the shared id/type-only SSE events
+  (`complaint.created`, `complaint.supported`, `complaint.status`,
+  `complaint.escalated`), coalesces bursts of duplicate changes within a
+  debounce window, and wires a subscription to the bridge via
+  `startIndexerEventBridge`. Translation and debouncing are unit-tested without
+  a chain. The live indexer subscription (WebSocket/HTTP via the Midnight SDK)
+  and the "complaint appears in all portals within 10 seconds" check need the
+  funded testnet environment (docs/BLOCKERS.md).
