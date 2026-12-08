@@ -645,3 +645,13 @@ fixing agent did not commit anything; all changes are left for human review.
   length-prefix layout as `Sha256Adapter`. A `keccak256M098` Compact circuit
   (`contracts/compact/src/hash-test.compact`) hashes fixed vectors, and a
   vitest test asserts the adapter and circuit digests match.
+
+- **M099 witness abstraction:** `buildWitness(universityId, commitment)` was
+  added to `LedgerAdapter` (`packages/chain/src/ledger.ts`) and to the server's
+  `ComplaintLedger` (`server/src/services/ledger.ts`), implemented by
+  `MockLedger` (path in the university's current tree) and exposed through a
+  new `GET /api/universities/:id/witness?commitment=` route. The student
+  portal's `refreshCredential` now fetches this witness instead of downloading
+  all leaves and building the path locally, so the leaf index is never sent as
+  a separate proof field. `computeCredential` is retained (and unit-tested) as
+  the pure local path-building helper.

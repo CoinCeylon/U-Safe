@@ -20,6 +20,8 @@ import type {
   AddComplaintNoteResult,
   ListComplaintNotesInput,
   ListComplaintNotesResult,
+  BuildWitnessInput,
+  BuildWitnessResult,
   ReopenComplaintInput,
   ReopenComplaintResult,
   SupportComplaintInput,
@@ -73,6 +75,7 @@ export interface ComplaintLedger {
   getNationalSummary(): Promise<GetNationalSummaryResult>;
   getLeaves(input: GetLeavesInput): Promise<GetLeavesResult>;
   getRoots(input: GetRootsInput): Promise<GetRootsResult>;
+  buildWitness(input: BuildWitnessInput): Promise<BuildWitnessResult>;
 }
 
 const DOMAIN_TAG_MERKLE_INNER = 'merkle-inner';

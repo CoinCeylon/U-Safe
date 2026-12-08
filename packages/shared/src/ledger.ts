@@ -123,6 +123,50 @@ export const getRootsResultSchema = z
   .strict() satisfies z.ZodType<GetRootsResult>;
 
 // ---------------------------------------------------------------------------
+// Build membership witness (M099)
+// ---------------------------------------------------------------------------
+
+/**
+ * Witness for a student's commitment in a university's enrolled-student tree.
+ *
+ * - `universityId`: the university whose tree the commitment belongs to.
+ * - `commitment`: the hex-encoded commitment leaf.
+ */
+export interface BuildWitnessInput {
+  universityId: string;
+  commitment: string;
+}
+
+/**
+ * Merkle membership witness for a commitment.
+ *
+ * - `root`: the current Merkle root (must be within the grace window).
+ * - `path`: hex-encoded sibling hashes from the leaf to the root.
+ * - `leafIndex`: the leaf position. It is used locally to build the path and
+ *   is never sent as a separate field in a membership proof (M053).
+ */
+export interface BuildWitnessResult {
+  root: string;
+  path: string[];
+  leafIndex: number;
+}
+
+export const buildWitnessInputSchema = z
+  .object({
+    universityId: z.string().min(1),
+    commitment: z.string().min(1),
+  })
+  .strict() satisfies z.ZodType<BuildWitnessInput>;
+
+export const buildWitnessResultSchema = z
+  .object({
+    root: z.string().min(1),
+    path: z.array(z.string().min(1)),
+    leafIndex: z.number().int().nonnegative(),
+  })
+  .strict() satisfies z.ZodType<BuildWitnessResult>;
+
+// ---------------------------------------------------------------------------
 // File a complaint
 // ---------------------------------------------------------------------------
 

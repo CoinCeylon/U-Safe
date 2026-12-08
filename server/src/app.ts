@@ -1339,6 +1339,32 @@ export const buildApp = async (
     },
   );
 
+  // Merkle membership witness for a student's commitment (M099). The portal
+  // uses it to build membership proofs without downloading the full leaf list
+  // or sending the leaf index to the server.
+  app.get<{ Params: { id: string } }>(
+    "/api/universities/:id/witness",
+    async (request, reply) => {
+      if (getUniversity(db, request.params.id) === null) {
+        reply.code(404);
+        return { error: "not found" };
+      }
+      const { commitment } = request.query as { commitment?: string };
+      if (typeof commitment !== "string" || commitment.length === 0) {
+        reply.code(400);
+        return { error: "commitment is required" };
+      }
+      try {
+        return await complaints.buildWitness({
+          universityId: request.params.id,
+          commitment,
+        });
+      } catch (error) {
+        return ledgerErrorReply(reply, error);
+      }
+    },
+  );
+
   // Community key delivery to enrolled students (M060). Only a caller with a
   // valid membership proof receives the key; the proof is verified and then
   // discarded, and the key itself is never logged.

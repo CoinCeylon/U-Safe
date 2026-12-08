@@ -116,9 +116,11 @@ export function clearCredential(): void {
 /**
  * Refreshes the student's enrolment credential for the given university.
  *
- * Requires the student to be unlocked (secret in memory). Downloads the public
- * leaf list, locates the own commitment locally, builds the Merkle path, and
- * caches it. The leaf index is never transmitted to the server.
+ * Requires the student to be unlocked (secret in memory). Requests the Merkle
+ * membership witness for the student's commitment from
+ * `GET /api/universities/:id/witness` and caches it. The witness (root, path
+ * and leaf index) lets the browser build membership proofs without the leaf
+ * index ever being sent as a separate proof field.
  */
 export async function refreshCredential(
   universityId: string,
@@ -130,17 +132,31 @@ export async function refreshCredential(
   if (commitment === null) {
     throw new Error('Could not compute commitment');
   }
+  const commitmentHex = bytesToHex(commitment);
 
-  const res = await fetch(`/api/universities/${encodeURIComponent(universityId)}/leaves`);
+  const res = await fetch(
+    `/api/universities/${encodeURIComponent(universityId)}/witness?commitment=${encodeURIComponent(commitmentHex)}`,
+  );
   if (!res.ok) {
-    throw new Error(`Failed to fetch leaves: HTTP ${res.status}`);
+    throw new Error(`Failed to fetch witness: HTTP ${res.status}`);
   }
-  const data = (await res.json()) as {commitments?: string[]};
-  if (!data.commitments) {
-    throw new Error('University returned no leaves');
+  const data = (await res.json()) as {
+    root?: string;
+    path?: string[];
+    leafIndex?: number;
+  };
+  if (!data.root || !Array.isArray(data.path) || data.leafIndex === undefined) {
+    throw new Error('University returned an invalid witness');
   }
 
-  return computeCredential(universityId, commitment, data.commitments);
+  const cached: CachedCredential = {
+    universityId,
+    leafIndex: data.leafIndex,
+    proof: data.path,
+    root: data.root,
+  };
+  credential = cached;
+  return cached;
 }
 
 // ---------------------------------------------------------------------------

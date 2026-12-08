@@ -1,6 +1,8 @@
 import type {
   EnrollCommitmentInput,
   EnrollCommitmentResult,
+  BuildWitnessInput,
+  BuildWitnessResult,
   FileComplaintInput,
   FileComplaintResult,
   GetComplaintInput,
@@ -71,6 +73,17 @@ export interface LedgerAdapter {
   enrollCommitment(
     input: EnrollCommitmentInput,
   ): Promise<EnrollCommitmentResult>;
+
+  /**
+   * Returns the Merkle membership witness for a student's commitment in the
+   * given university's current enrolled-student tree.
+   *
+   * Who may call: the student portal (via the /universities/:id/witness route)
+   * so it can build membership proofs without downloading the full leaf list.
+   * Reveals: `universityId` and the commitment (both already public); the path
+   * and root let the caller prove membership. No identity or email is revealed.
+   */
+  buildWitness(input: BuildWitnessInput): Promise<BuildWitnessResult>;
 
   /**
    * Returns the public list of commitments for a university, used by students to
