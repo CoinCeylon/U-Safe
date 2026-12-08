@@ -704,3 +704,10 @@ fixing agent did not commit anything; all changes are left for human review.
   `canReopen(authorityOk, isFinished, alreadyReopened)` (UGC authority only).
   Tests cover escalating before/after the deadline, escalating twice, and the
   reopen authority.
+
+- **M106 contract test suite:** the `packages/chain/src/midnight/*.test.ts`
+  files provide 40 simulator tests across every circuit (counter, hash,
+  authority, enrollment, file-complaint, support, status, escalation) plus a
+  full lifecycle test (`lifecycle.test.ts`: register, enroll five, file, support
+  four times, pending, finished, reopen). `npm run test:compact`
+  (`vitest run packages/chain/src/midnight`) is invoked by `npm run check`.
