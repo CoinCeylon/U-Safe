@@ -721,3 +721,15 @@ fixing agent did not commit anything; all changes are left for human review.
   `MidnightLedger` adapter (satisfies the full `LedgerAdapter` interface; live
   indexer reads and circuit writes are reported as not wired until the funded
   testnet environment is configured — the same blocker as M107).
+
+- **M109 relay submission:** `server/src/services/relay.ts` +
+  `POST /api/relay/submit` accept a student-proven transaction and submit it
+  fee-balanced with the sponsor wallet, returning a transaction hash. The
+  student wallet never pays or signs. The relay validates input, reports 503
+  when the sponsor/testnet is not configured, and never logs the body, IP
+  address or identifiers (the privacy lint enforces this). Third-party fee
+  balancing is the intended path; if the Midnight SDK cannot balance a
+  student-proven transaction on behalf of another wallet, the fallback is to
+  fund a fresh throwaway wallet per action from the sponsor so wallet addresses
+  cannot be linked across actions. Live on-chain verification is blocked on the
+  funded testnet setup (docs/BLOCKERS.md).
