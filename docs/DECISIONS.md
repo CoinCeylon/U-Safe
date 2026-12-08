@@ -684,3 +684,9 @@ fixing agent did not commit anything; all changes are left for human review.
   filing. The private witnesses (secret, Merkle path, leaf index) are verified
   off-circuit and only the combined result plus public record fields reach the
   ledger; the caller applies the state change.
+
+- **M103 support circuit:** `contracts/compact/src/support.compact` implements
+  `canSupportComplaint(membershipValid, nullifierUnused, universityMatches)`.
+  Tests cover a valid support, a second support with the same secret (reused
+  nullifier) and a supporter from another university. The caller increments
+  `supportCount` atomically once the check passes.
