@@ -16,6 +16,7 @@ CONTRACTS=(
   enrollment
   file-complaint
   support
+  status
 )
 
 for contract in "${CONTRACTS[@]}"; do

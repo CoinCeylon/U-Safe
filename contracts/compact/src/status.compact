@@ -1,0 +1,33 @@
+// U-Safe Midnight status-update circuit (M104).
+//
+// `canUpdateStatus` enforces:
+//   - authorityOk: the caller owns the complaint (university investigator, or
+//     UGC when the complaint is UGC-owned)
+//   - forward-only transitions: newStatus == currentStatus + 1
+//     (0 not_started -> 1 pending_investigation -> 2 finished)
+//   - finished requires a non-zero outcome hash (hasOutcome)
+// It returns true only when every rule holds.
+//
+// History stays compact: `nextHistoryIndex` increments the append-only
+// status-change counter; the caller records the hash of each change (referenced
+// by its index) so history can be reconstructed from events.
+
+pragma language_version >= 0.20;
+
+import CompactStandardLibrary;
+
+export circuit canUpdateStatus(
+  currentStatus: Uint<8>,
+  newStatus: Uint<8>,
+  hasOutcome: Boolean,
+  authorityOk: Boolean,
+): Boolean {
+  return authorityOk
+    && (newStatus == ((currentStatus + (1 as Uint<8>)) as Uint<8>))
+    && ((newStatus != (2 as Uint<8>)) || hasOutcome);
+}
+
+// Append-only status-change counter: increments by one per change.
+export circuit nextHistoryIndex(currentIndex: Uint<64>): Uint<64> {
+  return (currentIndex + (1 as Uint<64>)) as Uint<64>;
+}

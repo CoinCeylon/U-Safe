@@ -690,3 +690,10 @@ fixing agent did not commit anything; all changes are left for human review.
   Tests cover a valid support, a second support with the same secret (reused
   nullifier) and a supporter from another university. The caller increments
   `supportCount` atomically once the check passes.
+
+- **M104 status circuit:** `contracts/compact/src/status.compact` implements
+  `canUpdateStatus(currentStatus, newStatus, hasOutcome, authorityOk)`
+  (forward-only `newStatus == currentStatus + 1`, finished needs an outcome,
+  owner authority) and `nextHistoryIndex` (append-only status-change counter).
+  Tests cover skipping a state, moving backwards, finishing without an outcome
+  and the wrong authority. Statuses are `Uint<8>` (0/1/2).
