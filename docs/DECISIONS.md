@@ -711,3 +711,13 @@ fixing agent did not commit anything; all changes are left for human review.
   full lifecycle test (`lifecycle.test.ts`: register, enroll five, file, support
   four times, pending, finished, reopen). `npm run test:compact`
   (`vitest run packages/chain/src/midnight`) is invoked by `npm run check`.
+
+- **M108 shared contract suite + MidnightLedger:** the generic
+  `packages/chain/src/__contract__/ledger.contract.test.ts` suite exercises
+  enroll / leaves / roots / witness / duplicate rejection / empty stats against
+  any `LedgerAdapter`. It runs against `MockLedger` (via `mockContext.ts`) in
+  every `npm run check`, and against `MidnightLedger` only when
+  `RUN_CHAIN_TESTS=1`. `packages/chain/src/midnight/ledger.ts` provides the
+  `MidnightLedger` adapter (satisfies the full `LedgerAdapter` interface; live
+  indexer reads and circuit writes are reported as not wired until the funded
+  testnet environment is configured — the same blocker as M107).
