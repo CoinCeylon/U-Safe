@@ -3,6 +3,29 @@
 The fixing agent completed the audit fixes without blocking on a human. The
 following are verification-only follow-ups that need a real browser or wallet.
 
+## Midnight environment setup (M095)
+
+The Compact toolchain (compiler `compactc` v0.37.0) and the Midnight JS SDK
+packages are already installed in this repository (see `docs/DECISIONS.md`).
+To run the Midnight milestones against the real testnet, a human must:
+
+1. Install Docker (used by the M096 proof server).
+2. Create a sponsor wallet on the Midnight testnet (Lace or the Midnight CLI)
+   and fund it from the Midnight testnet faucet with enough test Midnight to
+   pay contract deployment and circuit-call fees (including any resource token
+   the network requires).
+3. Set these values in the git-ignored `server/.env` (never commit them):
+   - `MIDNIGHT_NODE_URL` — Midnight testnet node JSON-RPC URL
+   - `MIDNIGHT_INDEXER_URL` — Midnight testnet indexer REST URL
+   - `MIDNIGHT_INDEXER_WS_URL` — Midnight testnet indexer WebSocket URL
+   - `PROOF_SERVER_URL` — URL of the locally running proof server (M096)
+   - `MIDNIGHT_SPONSOR_SEED` — sponsor wallet mnemonic/seed (funded above)
+   - `MIDNIGHT_CONTRACT_ADDRESS` — set automatically by M107 deployment
+4. Run `npm run midnight:ping`. It must print the network status and a
+   positive sponsor balance. Until a funded sponsor wallet is configured,
+   M095 is blocked — write the exact steps above into this file and do not
+   proceed past M095's blocked state without a human.
+
 ## Audit verification (2026-11-25)
 
 1. **Real Lace CIP-8 login (M032/M063).** The server now verifies signatures with
