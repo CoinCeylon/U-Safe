@@ -668,3 +668,11 @@ fixing agent did not commit anything; all changes are left for human review.
   Circuits are directly callable through the generated `pureCircuits` bindings
   and tested with a simulator test in
   `packages/chain/src/midnight/authority.test.ts`.
+
+- **M101 enrollment circuit:** `contracts/compact/src/enrollment.compact`
+  implements `canEnrollStudent` (registrar authority + active + `memberCount <
+  ceiling` + no duplicate leaf) and `epochValidUntil(now)=now+1209600`.
+  Tests cover the ceiling, a suspended university, a duplicate leaf, a wrong
+  registrar key and the grace deadline. `++` byte concatenation and top-level
+  `const` are not supported in Compact v0.29, so `enrollmentLeaf` /
+  `startEpoch` state effects are applied by the caller.
