@@ -26,6 +26,23 @@ To run the Midnight milestones against the real testnet, a human must:
    M095 is blocked — write the exact steps above into this file and do not
    proceed past M095's blocked state without a human.
 
+### Midnight deployment (M107)
+
+After the sponsor wallet above is funded and the proof server is running
+(`npm run proof:up`):
+
+1. Deploy the compiled contract with the Midnight JS SDK using the funded
+   sponsor wallet, then set `MIDNIGHT_CONTRACT_ADDRESS` in `server/.env`.
+2. Run `npm run deploy:midnight`. It records `deployments/midnight-testnet.json`
+   (contract address, network, deployment time) and is safe to re-run.
+3. Run the registration circuit for each seeded university and for the UGC
+   authority (test authority keys live in `.dev-keys/`).
+4. Confirm the contract appears in the Midnight testnet indexer.
+
+Until this is done, M107 is blocked (the script exists and reports what is
+missing). M109 (browser proving / relay submission) and M110 (indexer events to
+SSE) also need the funded testnet environment.
+
 ## Audit verification (2026-11-25)
 
 1. **Real Lace CIP-8 login (M032/M063).** The server now verifies signatures with
