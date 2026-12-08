@@ -26,6 +26,13 @@ const envSchema = z.object({
   SMTP_USER: z.string().default(''),
   SMTP_PASS: z.string().default(''),
   MAIL_FROM: z.string().default('noreply@usafe.local'),
+  // Midnight testnet relay (M109). Optional: without them the relay reports
+  // 503 and never logs bodies, IP addresses or identifiers.
+  MIDNIGHT_NODE_URL: z.string().optional(),
+  MIDNIGHT_INDEXER_URL: z.string().optional(),
+  PROOF_SERVER_URL: z.string().optional(),
+  MIDNIGHT_SPONSOR_SEED: z.string().optional(),
+  MIDNIGHT_CONTRACT_ADDRESS: z.string().optional(),
 });
 
 export type Config = z.infer<typeof envSchema>;

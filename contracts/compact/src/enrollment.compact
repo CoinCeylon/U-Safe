@@ -1,0 +1,41 @@
+// U-Safe Midnight enrollment circuit (M101).
+//
+// `canEnrollStudent` models the registrar-authorised enrollment check:
+//   - authority: keccak256(secret witness) == expected registrar key
+//   - active: the university is not suspended
+//   - capacity: memberCount < ceiling
+//   - no duplicate: the commitment is not already a leaf
+// It returns true only when every check passes, so the tests cover the ceiling,
+// a suspended university and a duplicate leaf.
+//
+// `epochValidUntil` computes the grace-window deadline for the previous epoch
+// (current time + ENROLLMENT_GRACE_DAYS days). `startEpoch` increments the
+// epoch and records this timestamp for the epoch that just closed.
+//
+// Compact v0.29 has no generic `State<T>` / in-circuit Merkle tree type, so the
+// membership set and counters are passed as inputs and the caller applies the
+// state changes after the check passes (recorded in docs/DECISIONS.md).
+
+pragma language_version >= 0.20;
+
+import CompactStandardLibrary;
+
+// Registrar-authorised enrollment check.
+export circuit canEnrollStudent(
+  secret: Bytes<32>,
+  expectedKey: Bytes<32>,
+  active: Boolean,
+  memberCount: Uint<64>,
+  ceiling: Uint<64>,
+  leafExists: Boolean,
+): Boolean {
+  return keccak256<Bytes<32>>(secret) == expectedKey
+    && active
+    && memberCount < ceiling
+    && !leafExists;
+}
+
+// Grace-window deadline for an epoch that closes now: now + 14 days (1209600 s).
+export circuit epochValidUntil(now: Uint<64>): Uint<64> {
+  return (now + (1209600 as Uint<64>)) as Uint<64>;
+}

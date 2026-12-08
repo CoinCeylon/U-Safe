@@ -2,5 +2,8 @@
   "name": "@usafe/contracts-compact",
   "private": true,
   "version": "0.0.0",
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "@openzeppelin/compact-cli": "^0.3.1"
+  }
 }

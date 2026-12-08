@@ -75,6 +75,11 @@ import {
   proposeUgcAction,
   rejectUgcAction,
 } from "./services/ugcActions.js";
+import {
+  MidnightRelayService,
+  RelayInputError,
+  RelayNotConfiguredError,
+} from "./services/relay.js";
 
 const otpRequestSchema = z.object({ email: z.string().email() });
 const otpVerifySchema = z.object({
@@ -238,6 +243,15 @@ export const buildApp = async (
   );
   const complaints = complaintLedger ?? new MockLedger(db, { publish });
   const enrollmentProof = requireEnrollmentProof(complaints);
+  // Midnight relay (M109): balances fees with the sponsor wallet and submits
+  // student-proven transactions. Reports 503 until the testnet is configured.
+  const relay = new MidnightRelayService({
+    nodeUrl: config.MIDNIGHT_NODE_URL,
+    indexerUrl: config.MIDNIGHT_INDEXER_URL,
+    proofServerUrl: config.PROOF_SERVER_URL,
+    sponsorSeed: config.MIDNIGHT_SPONSOR_SEED,
+    contractAddress: config.MIDNIGHT_CONTRACT_ADDRESS,
+  });
   // Mock-mode key for UGC approval HMACs. A configured UGC_ACTION_SECRET wins;
   // otherwise the existing email-hash salt keeps local/demo installs working.
   const ugcActionSecret =
@@ -1338,6 +1352,56 @@ export const buildApp = async (
       }
     },
   );
+
+  // Merkle membership witness for a student's commitment (M099). The portal
+  // uses it to build membership proofs without downloading the full leaf list
+  // or sending the leaf index to the server.
+  app.get<{ Params: { id: string } }>(
+    "/api/universities/:id/witness",
+    async (request, reply) => {
+      if (getUniversity(db, request.params.id) === null) {
+        reply.code(404);
+        return { error: "not found" };
+      }
+      const { commitment } = request.query as { commitment?: string };
+      if (typeof commitment !== "string" || commitment.length === 0) {
+        reply.code(400);
+        return { error: "commitment is required" };
+      }
+      try {
+        return await complaints.buildWitness({
+          universityId: request.params.id,
+          commitment,
+        });
+      } catch (error) {
+        return ledgerErrorReply(reply, error);
+      }
+    },
+  );
+
+  // Relay submission for student-proven Midnight transactions (M109). The
+  // relay balances fees with the sponsor wallet and submits the proven
+  // transaction. It never logs the body, IP address or any identifier.
+  app.post("/api/relay/submit", async (request, reply) => {
+    const body = (request.body ?? {}) as { transaction?: unknown };
+    const transaction =
+      typeof body.transaction === "string" ? body.transaction : "";
+    try {
+      const result = await relay.submit(transaction);
+      return { txHash: result.txHash };
+    } catch (error) {
+      if (error instanceof RelayInputError) {
+        reply.code(400);
+        return { error: error.message };
+      }
+      if (error instanceof RelayNotConfiguredError) {
+        reply.code(503);
+        return { error: error.message };
+      }
+      reply.code(500);
+      return { error: "relay failed" };
+    }
+  });
 
   // Community key delivery to enrolled students (M060). Only a caller with a
   // valid membership proof receives the key; the proof is verified and then

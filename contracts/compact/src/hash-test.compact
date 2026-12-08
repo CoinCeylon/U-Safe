@@ -1,0 +1,13 @@
+// U-Safe Midnight hash test contract (M098).
+//
+// A single `keccak256` circuit used to verify that the TypeScript-side
+// `MidnightHashAdapter` produces exactly the same digest as the Compact
+// circuit for a fixed byte vector.
+
+pragma language_version >= 0.20;
+
+import CompactStandardLibrary;
+
+export circuit keccak256M098(input: Bytes<64>): Bytes<32> {
+  return keccak256<Bytes<64>>(input);
+}

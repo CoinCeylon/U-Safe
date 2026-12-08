@@ -25,6 +25,8 @@ import type {
   ComplaintViewerRole,
   EnrollCommitmentInput,
   EnrollCommitmentResult,
+  BuildWitnessInput,
+  BuildWitnessResult,
   FileComplaintInput,
   FileComplaintResult,
   GetComplaintInput,
@@ -344,6 +346,38 @@ export class MockLedger implements LedgerAdapter {
     }
 
     return { currentRoot, roots: deduped };
+  }
+
+  // ------------------------------------------------------------------
+  // Build membership witness (M099)
+  // ------------------------------------------------------------------
+
+  /**
+   * Returns the Merkle membership witness for a commitment in the university's
+   * current enrolled-student tree: the root, the sibling path from leaf to
+   * root, and the leaf index. The commitment must already exist (enrolled).
+   * Nothing from the witness is persisted or logged.
+   */
+  async buildWitness(input: BuildWitnessInput): Promise<BuildWitnessResult> {
+    const leaves = this.getLeavesInternal(input.universityId);
+    const leafIndex = leaves.indexOf(input.commitment);
+    if (leafIndex < 0) {
+      throw new Error(`commitment not found in university ${input.universityId}`);
+    }
+
+    const zeroNodes = await this.zeroNodesPromise;
+    const tree = new MerkleTree(MERKLE_TREE_DEPTH, this.hashAdapter, zeroNodes);
+    for (const hex of leaves) {
+      await tree.insert(Buffer.from(hex, 'hex'));
+    }
+    const proof = tree.proof(leafIndex);
+    const root = tree.getRoot();
+
+    return {
+      root: toHex(root),
+      path: proof.map((sibling) => Buffer.from(sibling).toString('hex')),
+      leafIndex,
+    };
   }
 
   // ------------------------------------------------------------------

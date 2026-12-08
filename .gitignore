@@ -73,6 +73,8 @@ plutus.json
 compactc-out/
 compact-output/
 .midnight/
+packages/chain/src/midnight/managed/
+contracts/compact/managed/
 
 # Local tool and editor state
 .DS_Store
