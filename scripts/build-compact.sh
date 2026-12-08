@@ -17,6 +17,7 @@ CONTRACTS=(
   file-complaint
   support
   status
+  escalation
 )
 
 for contract in "${CONTRACTS[@]}"; do

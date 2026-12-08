@@ -1,0 +1,31 @@
+// U-Safe Midnight escalation and reopen circuits (M105).
+//
+// `canMarkEscalated` can be called by anyone (no student proof) but only
+// escalates a complaint that is still `not_started`, whose deadline has passed
+// (now > deadline) and that has not already been escalated. It is idempotent:
+// escalating twice is rejected because `alreadyEscalated` becomes true.
+//
+// `canReopen` requires UGC authority and only applies to a finished complaint;
+// reopening sets `reopened = true` and moves the status back to
+// `pending_investigation`.
+
+pragma language_version >= 0.20;
+
+import CompactStandardLibrary;
+
+export circuit canMarkEscalated(
+  isNotStarted: Boolean,
+  now: Uint<64>,
+  deadline: Uint<64>,
+  alreadyEscalated: Boolean,
+): Boolean {
+  return isNotStarted && now > deadline && !alreadyEscalated;
+}
+
+export circuit canReopen(
+  authorityOk: Boolean,
+  isFinished: Boolean,
+  alreadyReopened: Boolean,
+): Boolean {
+  return authorityOk && isFinished && !alreadyReopened;
+}

@@ -697,3 +697,10 @@ fixing agent did not commit anything; all changes are left for human review.
   owner authority) and `nextHistoryIndex` (append-only status-change counter).
   Tests cover skipping a state, moving backwards, finishing without an outcome
   and the wrong authority. Statuses are `Uint<8>` (0/1/2).
+
+- **M105 escalation/reopen circuits:** `contracts/compact/src/escalation.compact`
+  implements `canMarkEscalated(isNotStarted, now, deadline, alreadyEscalated)`
+  (anyone may escalate after the deadline, once) and
+  `canReopen(authorityOk, isFinished, alreadyReopened)` (UGC authority only).
+  Tests cover escalating before/after the deadline, escalating twice, and the
+  reopen authority.
