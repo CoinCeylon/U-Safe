@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@midnight-ntwrk/compact-runtime": "^0.22.0",
+    "@midnight-ntwrk/midnight-js-network-id": "^4.1.1",
     "@midnightntwrk/compact-js": "^6.1.0",
     "@midnightntwrk/midnight-js": "^6.0.0",
     "@midnightntwrk/midnight-js-compact": "^6.0.0",

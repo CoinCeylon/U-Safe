@@ -19,6 +19,7 @@
     "format": "prettier --write .",
     "test": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; vitest run'",
     "check": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; npm run typecheck && npm run lint && npm run test'",
+    "compact:build": "PATH=\"$PWD/contracts/compact/node_modules/@midnight-ntwrk/midnight-js-compact/managed/0.37.0:$PATH\" compact contracts/compact/src/counter.compact packages/chain/src/midnight/managed/counter",
     "seed": "npm run seed -w server",
     "seed:keys": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; tsx scripts/seed-keys.ts'",
     "seed:roster": "npm run seed:roster -w server",
