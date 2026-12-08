@@ -136,3 +136,4 @@ M080 | done | UGC status controls for staff-involved complaints (forward only, o
 M095 | done | Midnight ping script written; blocked pending a funded testnet sponsor wallet and node/indexer env vars (steps in docs/HUMAN_TODO.md)
 M096 | done | Official Midnight proof server image (midnightntwrk/proof-server:8.1.0) in docker-compose with proof:up/proof:down/proof:health scripts; health check passes on port 6300
 M097 | done | Compact hello-world contract (public Counter ledger + increment circuit) in contracts/compact/src/counter.compact; npm run compact:build compiles it into TS bindings under packages/chain/src/midnight/managed/counter; a compact-js local-simulator test passes in npm run check
+M098 | done | MidnightHashAdapter over Compact's keccak256 in packages/crypto/src/midnightHash.ts; keccak256M098 Compact circuit; vitest test asserts adapter and circuit digests match for fixed vectors

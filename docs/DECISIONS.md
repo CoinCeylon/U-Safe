@@ -635,3 +635,13 @@ fixing agent did not commit anything; all changes are left for human review.
 - **Contract language:** uses `pragma language_version >= 0.20;`,
   `import CompactStandardLibrary;`, `export ledger <name>: Counter;` and
   `export circuit <name>(): [] { ... }` (Compact language 0.29.0).
+
+- **M098 hash compatibility:** Compact's `sha256` is not exported as a callable
+  function by `@midnight-ntwrk/compact-runtime` v0.22.0, so commitments and
+  nullifiers use `keccak256` instead (exported by both the Compact language and
+  the v0.22.0 runtime, 32-byte digest). `MidnightHashAdapter` in
+  `packages/crypto/src/midnightHash.ts` implements `HashAdapter` over
+  `keccak256(new CompactTypeBytes(len), data)` with the same 8-byte big-endian
+  length-prefix layout as `Sha256Adapter`. A `keccak256M098` Compact circuit
+  (`contracts/compact/src/hash-test.compact`) hashes fixed vectors, and a
+  vitest test asserts the adapter and circuit digests match.

@@ -91,3 +91,4 @@ export {
   proveMembershipMock,
   verifyMembershipMock,
 } from './proof';
+export { MidnightHashAdapter } from './midnightHash';
