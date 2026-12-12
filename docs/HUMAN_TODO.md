@@ -18,3 +18,35 @@ following are verification-only follow-ups that need a real browser or wallet.
    walkthrough is in `docs/ACCESSIBILITY_REPORT.md`.
 4. **Design showcase at 375px (M006).** Open `/src/ui/dev.html` at 375×812 and
    confirm no horizontal overflow; see `docs/DESIGN_SYSTEM_REPORT.md`.
+
+## M081 — Cardano preprod environment
+
+The ping script is `npm run cardano:ping`. It reads `server/.env` first, then
+the repo-root `.env`. It prints the latest preprod block, the sponsor address
+and the balance. It never prints the mnemonic or a provider key.
+
+1. **Provider.** Do one of these:
+   - Leave `CARDANO_PROVIDER` empty. The script uses public Koios preprod and
+     needs no key. Optional: set `KOIOS_TOKEN` if you have one from
+     https://koios.rest/.
+   - Or create a Blockfrost-compatible preprod key. Hosted blockfrost.io
+     sign-ups closed on 1 December 2026. A Demeter Blockfrost port
+     (https://console.demeter.run, network `cardano-preprod`) works: put the
+     project id in `BLOCKFROST_KEY`, or the full API URL in `BLOCKFROST_URL`,
+     and set `CARDANO_PROVIDER=blockfrost`.
+2. **Sponsor wallet.** Install Lace (https://www.lace.io/) and switch it to
+   the Cardano **preprod** network. Create a new wallet. This wallet pays
+   fees later; it is not a student wallet.
+3. **Fund it.** Copy the first receive address (`addr_test1...`). Open
+   https://docs.cardano.org/cardano-testnets/tools/faucet, choose **preprod**,
+   action **Receive test ADA**, paste the address, and request funds. Repeat
+   until the wallet holds at least **10,000 test ADA**.
+4. **Save the mnemonic.** In `server/.env` (create the file; it is git-ignored)
+   set one line, 12, 15 or 24 words, nothing else on the line:
+
+   `SPONSOR_MNEMONIC=word1 word2 ... word24`
+
+   Do not commit this file. Do not put the mnemonic in chat logs if you can
+   avoid it; a local `server/.env` is enough for `npm run cardano:ping`.
+5. Run `npm run cardano:ping`. It must print `balance:` with a positive ADA
+   amount. A zero balance means the faucet transfer has not arrived yet.

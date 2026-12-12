@@ -28,7 +28,8 @@
     "try:blob": "npm run try:blob -w server",
     "try:event": "npm run try:event -w server",
     "try:forge": "tsx scripts/try-forge.ts",
-    "try:duplicate": "tsx scripts/try-duplicate.ts"
+    "try:duplicate": "tsx scripts/try-duplicate.ts",
+    "cardano:ping": "tsx scripts/cardano-ping.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

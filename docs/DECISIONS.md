@@ -484,3 +484,13 @@ fixing agent did not commit anything; all changes are left for human review.
 - Blob size: `MAX_BLOB_SIZE` is 26 MB, one megabyte above the 25 MB plaintext
   evidence limit, so encrypted framing/IV/tag overhead cannot reject a valid
   maximum-size file.
+- M081 uses `@meshsdk/core` 1.9.2 (declared `^1.9.1`, already used for CIP-8).
+  `BlockfrostProvider(projectId | baseUrl)` and `KoiosProvider('preprod', token?)`
+  are the real constructors. `KoiosProvider` in this version has `get()` but no
+  `fetchLatestBlock`, so the ping script calls `get('tip')` and maps
+  `hash`, `abs_slot`, `epoch_no` and `block_no`. Hosted blockfrost.io stopped
+  taking new sign-ups on 2026-12-01, so the default provider is public Koios
+  preprod when `BLOCKFROST_KEY` and `BLOCKFROST_URL` are empty.
+  `MeshWallet` with `networkId: 0` and `key: { type: 'mnemonic', words }` derives
+  CIP-1852 account 0 / address 0, which is the first Lace receive address.
+  The mnemonic is read from `server/.env` then the root `.env` and is never logged.
