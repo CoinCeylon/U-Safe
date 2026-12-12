@@ -34,14 +34,19 @@ export function shouldShowMockBanner(mode: string | undefined): boolean {
   return mode === 'mock';
 }
 
+export function modeBannerText(mode: string | undefined): string | null {
+  if (mode === 'mock') return 'MOCK MODE: anonymity is simulated';
+  if (mode === 'testnet') return 'TESTNET: connected to real chains';
+  return null;
+}
+
 // Creates the hidden banner and reveals it after `/api/health` resolves. The
 // same element instance stays mounted, so a late health response still makes
 // it visible (unlike the old landing-page clone that was never updated).
-function buildMockBanner(): HTMLElement {
+function buildModeBanner(): HTMLElement {
   const banner = document.createElement('div');
   banner.className =
     'border-b border-warning bg-warning-light px-4 py-2 text-sm font-medium text-warning';
-  banner.textContent = 'MOCK MODE: anonymity is simulated';
   banner.setAttribute('role', 'status');
   banner.hidden = true;
   return banner;
@@ -134,7 +139,7 @@ export function createFrame(input: FrameInput = 'Portal'): PortalFrame {
   }
   header.append(roleBadge);
 
-  const mockBanner = buildMockBanner();
+  const modeBanner = buildModeBanner();
 
   const body = document.createElement('div');
   body.className = 'flex flex-1 flex-col md:flex-row';
@@ -165,7 +170,7 @@ export function createFrame(input: FrameInput = 'Portal'): PortalFrame {
     content.focus();
   });
 
-  root.append(skipLink, header, mockBanner, body, toastHost);
+  root.append(skipLink, header, modeBanner, body, toastHost);
 
   // Ask the server for its chain mode once. Until it answers the banner stays
   // hidden; if the server cannot be reached it also stays hidden.
@@ -176,9 +181,19 @@ export function createFrame(input: FrameInput = 'Portal'): PortalFrame {
           return;
         }
         const health = (await response.json()) as { mode?: unknown };
-        mockBanner.hidden = !shouldShowMockBanner(
-          typeof health.mode === 'string' ? health.mode : undefined,
-        );
+        const mode = typeof health.mode === 'string' ? health.mode : undefined;
+        const text = modeBannerText(mode);
+        if (text) {
+          modeBanner.textContent = text;
+          // Testnet uses a different color to make the mode obvious.
+          modeBanner.className =
+            mode === 'testnet'
+              ? 'border-b border-primary bg-primary-light px-4 py-2 text-sm font-medium text-primary-dark'
+              : 'border-b border-warning bg-warning-light px-4 py-2 text-sm font-medium text-warning';
+          modeBanner.hidden = false;
+        } else {
+          modeBanner.hidden = true;
+        }
       })
       .catch(() => {
         // Leave the banner hidden when health is unavailable.

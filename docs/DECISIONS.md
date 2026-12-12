@@ -855,3 +855,15 @@ fixing agent did not commit anything; all changes are left for human review.
 - M094: per university mint builds `registerUniversity` (M091) with `universityId` = UTF-8 id hex, `nameHash` = plain SHA-256 hex of the university name (`node:crypto`, never the plain name on chain), `enrollmentCeiling` from the DB row or `1000000` default when missing/zero, and `registrarAddress` = sponsor address for the demo (real registrar wallets are later work). The multisig witness UTxO is funded by sending 5 ADA from the sponsor to the multisig address when none exists. Mint signing: two officer wallets sign with `signTx(tx, true)` (partial vkey witnesses) then the sponsor co-signs with `signTx(tx, true)` as fee payer, then `submitTx`; the tx hash is recorded into `deployments/preprod.json` immediately after submit before confirmation waiting. Re-runs skip any university with a recorded `mintTxHash` and skip an existing funded multisig UTxO.
 - M094: the script writes planned university records (null `mintTxHash`) and script bindings into `deployments/preprod.json` via targeted merge (existing keys preserved). Live minting is skipped with a clear message when `SPONSOR_MNEMONIC` is not configured; offline pure-logic tests cover planning, merge, idempotent re-run, dev/public hash mismatch rejection, and secret-field absence.
 - M094: `cardano:smoke` (Human test 8, roadmap steps 6-7) is not assigned to any M-number; it is intentionally not built here.
+- M111: `createLedger()` lives in `@usafe/chain` and returns `MockLedger` for
+  `mode: 'mock'` (db + publish) or `MidnightLedger` for `mode: 'testnet'`
+  (Midnight node/indexer/proof/contract config). `server/src/index.ts` selects
+  the mode from `CHAIN_MODE`; mock-only DB escalation is started only in mock
+  mode because it mutates `ml_*` tables. `/api/health` reports `mode`,
+  `midnight` (configured/indexer/node/proofServer/contract/sponsor config),
+  `cardano` (provider status + sponsor address/balance when configured) and
+  `sponsorBalances`. Midnight indexer status is a 3 s GraphQL `__typename`
+  probe when configured; Midnight sponsor balance is `null` until a live
+  Midnight wallet balance path is wired. The shared web frame banner shows
+  `MOCK MODE: anonymity is simulated` or `TESTNET: connected to real chains`
+  based on `/api/health`.

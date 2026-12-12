@@ -334,11 +334,106 @@ export const buildApp = async (
     done();
   });
 
-  app.get("/api/health", () => ({
-    ok: true,
-    mode: config.CHAIN_MODE,
-    devLogin: process.env.DEV_LOGIN === "true",
-  }));
+  const midnightConfigured =
+    config.CHAIN_MODE === 'testnet' &&
+    typeof config.MIDNIGHT_INDEXER_URL === 'string' &&
+    config.MIDNIGHT_INDEXER_URL.trim() !== '' &&
+    typeof config.MIDNIGHT_NODE_URL === 'string' &&
+    config.MIDNIGHT_NODE_URL.trim() !== '' &&
+    typeof config.MIDNIGHT_CONTRACT_ADDRESS === 'string' &&
+    config.MIDNIGHT_CONTRACT_ADDRESS.trim() !== '';
+
+  const checkMidnightIndexer = async (): Promise<{ status: string }> => {
+    if (config.CHAIN_MODE !== 'testnet') {
+      return { status: 'disabled' };
+    }
+    const url = config.MIDNIGHT_INDEXER_URL?.trim();
+    if (!url) return { status: 'unconfigured' };
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query: '{ __typename }' }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      return { status: res.ok ? 'ok' : 'error' };
+    } catch {
+      return { status: 'error' };
+    }
+  };
+
+  app.get('/api/health', async () => {
+    let cardanoProviderStatus = 'unconfigured';
+    let cardanoSponsorBalance: { lovelace: string; ada: string } | null = null;
+    if (sponsor) {
+      try {
+        const lovelace = await sponsor.getBalance();
+        cardanoProviderStatus = 'ok';
+        cardanoSponsorBalance = { lovelace, ada: formatAda(lovelace) };
+      } catch {
+        cardanoProviderStatus = 'error';
+      }
+    }
+
+    const midnightIndexer = await checkMidnightIndexer();
+    return {
+      ok: true,
+      mode: config.CHAIN_MODE,
+      devLogin: process.env.DEV_LOGIN === 'true',
+      midnight: {
+        mode: config.CHAIN_MODE,
+        configured: midnightConfigured,
+        indexer: midnightIndexer,
+        node: {
+          status:
+            config.CHAIN_MODE !== 'testnet'
+              ? 'disabled'
+              : config.MIDNIGHT_NODE_URL?.trim()
+                ? 'configured'
+                : 'unconfigured',
+        },
+        proofServer: {
+          status:
+            config.CHAIN_MODE !== 'testnet'
+              ? 'disabled'
+              : config.PROOF_SERVER_URL?.trim()
+                ? 'configured'
+                : 'unconfigured',
+        },
+        contractAddress:
+          typeof config.MIDNIGHT_CONTRACT_ADDRESS === 'string' &&
+          config.MIDNIGHT_CONTRACT_ADDRESS.trim() !== ''
+            ? config.MIDNIGHT_CONTRACT_ADDRESS.trim()
+            : null,
+        sponsor: {
+          status:
+            config.MIDNIGHT_SPONSOR_SEED?.trim()
+              ? 'configured'
+              : 'unconfigured',
+          // Balance is not queried here (no live Midnight wallet wiring in M111).
+          balance: null,
+        },
+      },
+      cardano: {
+        provider: {
+          status: cardanoProviderStatus,
+          network: config.CARDANO_NETWORK ?? null,
+        },
+        sponsor: {
+          configured: sponsor !== null,
+          address: sponsor?.address ?? null,
+          balance: cardanoSponsorBalance,
+        },
+      },
+      sponsorBalances: {
+        cardano: cardanoSponsorBalance,
+        midnight: null,
+      },
+    };
+  });
 
   app.get("/api/universities", () => {
     return listUniversities(db).map((u) => ({

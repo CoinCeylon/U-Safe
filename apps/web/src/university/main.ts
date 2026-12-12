@@ -5,7 +5,6 @@ import { button } from '../ui/button';
 import { card } from '../ui/card';
 import {
   clearSession,
-  fetchHealth,
   loadSession,
   saveSession,
   type StaffSession,
@@ -246,14 +245,3 @@ buildHeaderControls();
 buildNav();
 router.start();
 
-// Visible mock-mode banner (required whenever CHAIN_MODE=mock).
-void fetchHealth().then((health) => {
-  if (health === null || health.mode !== 'mock') {
-    return;
-  }
-  const banner = document.createElement('p');
-  banner.className =
-    'bg-warning-light px-4 py-2 text-center text-sm font-medium text-warning';
-  banner.textContent = 'MOCK MODE: anonymity is simulated';
-  portalFrame.element.prepend(banner);
-});

@@ -1,4 +1,4 @@
-import { MockLedger } from '@usafe/chain';
+import { createLedger } from '@usafe/chain';
 import { loadConfig } from './config.js';
 import { buildApp } from './app.js';
 import { openDatabase } from './db/index.js';
@@ -18,7 +18,18 @@ import type { UTxO } from '@meshsdk/core';
 const main = async (): Promise<void> => {
   const config = loadConfig();
   const db = openDatabase(config.DATABASE_PATH, './migrations');
-  const ledger = new MockLedger(db, { publish });
+  const ledger =
+    config.CHAIN_MODE === 'mock'
+      ? createLedger({ mode: 'mock', db, publish })
+      : createLedger({
+          mode: 'testnet',
+          midnight: {
+            nodeUrl: config.MIDNIGHT_NODE_URL ?? '',
+            indexerUrl: config.MIDNIGHT_INDEXER_URL ?? '',
+            proofServerUrl: config.PROOF_SERVER_URL ?? '',
+            contractAddress: config.MIDNIGHT_CONTRACT_ADDRESS ?? '',
+          },
+        });
   // Sponsor wallet service (M092): create it from config when the sponsor
   // mnemonic is set and pass it to the app for the /api/admin/sponsor route.
   let sponsorService: SponsorService | undefined;
@@ -71,12 +82,15 @@ const main = async (): Promise<void> => {
     anchorWorker.start();
   }
 
-  const escalationHandle = startEscalationJob(db);
+  // The mock escalation job updates the mock SQLite tables directly. In
+  // testnet mode the real chain is the source of truth (M110+).
+  const escalationHandle =
+    config.CHAIN_MODE === 'mock' ? startEscalationJob(db) : undefined;
 
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, 'shutting down');
     try {
-      stopEscalationJob(escalationHandle);
+      if (escalationHandle) stopEscalationJob(escalationHandle);
       anchorWorker?.stop();
       await app.close();
       db.close();
