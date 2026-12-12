@@ -14,3 +14,11 @@ script reports the missing variables and exits cleanly until they are set.
 These need the same funded testnet environment plus the proof server. Their
 code is present; live on-chain verification is gated behind the human setup in
 `docs/HUMAN_TODO.md` and `RUN_CHAIN_TESTS=1`.
+
+## M091 — Transaction builders live dry run (blocked on a human)
+
+The transaction builders and their offline tests are complete, but the live
+preprod dry run (`npm run cardano:dryrun`) has not been executed. It needs a
+funded sponsor wallet (`SPONSOR_MNEMONIC` in `server/.env`), a reachable
+preprod provider (M081) and `deployments/preprod.json` (M084). Exact steps are
+in `docs/HUMAN_TODO.md` (M091).

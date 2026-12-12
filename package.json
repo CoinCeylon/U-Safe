@@ -23,6 +23,7 @@
     "aiken:build": "bash -c 'export PATH=\"$HOME/.aiken/bin:$PATH\"; cd contracts/aiken && aiken build'",
     "aiken:check": "bash -c 'export PATH=\"$HOME/.aiken/bin:$PATH\"; aiken check contracts/aiken'",
     "cardano:ping": "tsx scripts/cardano-ping.ts",
+    "cardano:dryrun": "tsx scripts/cardano-dryrun.ts",
     "cardano:multisig": "tsx scripts/make-ugc-multisig.ts",
     "compact:build": "bash scripts/build-compact.sh",
     "seed": "npm run seed -w server",

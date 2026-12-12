@@ -788,3 +788,35 @@ fixing agent did not commit anything; all changes are left for human review.
   `blueprint.ts` is exposed only through the new `@usafe/chain/cardano`
   subpath export (`packages/chain/src/cardano/index.ts`); the package root
   re-exports nothing from `cardano/` except the existing `types`.
+- M091: transaction builders live in packages/chain/src/cardano/tx.ts with one
+  responsibility per file: tx.common.ts (validation, UTxO/asset helpers,
+  typed TxBuildError), tx.registry.ts, tx.deadline.ts,
+  tx.certificate.ts and tx.anchor.ts. They are re-exported from
+  packages/chain/src/cardano/index.ts only (not from the package root), so the
+  web bundle still never imports Mesh or Node file access.
+- M091: builders only build and return the unsigned transaction hex; no
+  builder signs or submits. Signing/submission is left to the M092 sponsor
+  wallet service.
+- M091: builder construction is shared via createBuilder(ctx) with an
+  injected fetcher/evaluator (tests pass `evaluator: null` so fixed redeemers
+  are used and script evaluation is skipped; params come from
+  DEFAULT_PROTOCOL_PARAMETERS). Mesh 1.9.2 ships `OfflineFetcher`
+  (@meshsdk/provider, re-exported by @meshsdk/core) and it is sufficient for
+  offline tests.
+- M091: real Mesh 1.9.2 APIs used: MeshTxBuilder (marked deprecated in favor
+  of TxBuilder but usable; chainable txIn/txOut/mintPlutusScriptV3/
+  mintRedeemerValue/spendingPlutusScriptV3/txOutInlineDatumValue/
+  txInRedeemerValue/requiredSignerHash/txInCollateral/changeAddress/
+  selectUtxosFrom/invalidBefore/metadataValue/complete), OfflineFetcher,
+  DEFAULT_PROTOCOL_PARAMETERS, serializeNativeScript, slotToBeginUnixTime,
+  unixTimeToEnclosingSlot, pubKeyAddress + serializeAddressObj for bech32
+  address fixtures. Mesh differences: the `cst` namespace re-export cannot be
+  resolved by typescript-eslint (unsafe-* rules), so blake2b digests are
+  computed through a pinned signature adapter in tx.common.ts and bech32
+  address fixtures use the top-level pubKeyAddress/serializeAddressObj.
+- M091: `invalidBefore` sets an inclusive lower bound, and
+  `interval.is_entirely_after` needs a strictly later timestamp, so
+  preprodSlotAfter returns the slot after the one containing the deadline.
+- M091: anchor metadata under label 8433 holds only a record type string and a
+  32-byte hash as 64 hex characters (record type is capped at 64 UTF-8
+  bytes). Label is ANCHOR_METADATA_LABEL = 8433.

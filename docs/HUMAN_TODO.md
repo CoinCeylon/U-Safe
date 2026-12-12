@@ -110,3 +110,14 @@ and the balance. It never prints the mnemonic or a provider key.
 2. Run `npm run cardano:multisig` (`tsx scripts/make-ugc-multisig.ts`). It writes
    the `atLeast 2` native script, `policyId`/`scriptHash`, `address`,
    `scriptCbor`, and `keyHashes` into `deployments/preprod.json`.
+
+## M091 — Cardano preprod dry run (blocked)
+
+1. Set `SPONSOR_MNEMONIC` in `server/.env` (12, 15 or 24 words) and configure a
+   preprod provider (`CARDANO_PROVIDER=koios` with `KOIOS_TOKEN`, or
+   `BLOCKFROST_KEY`/`BLOCKFROST_URL`) as for M081.
+2. Provide `deployments/preprod.json` with the UGC multisig
+   (`npm run cardano:multisig` first, M084).
+3. Run `npm run cardano:dryrun`. It reads the real preprod sponsor UTxOs and
+   prints only `name: ok (<bytes> bytes)` for each of the eight builders and
+   `anchorHash`. It never signs or submits and never prints key material.
