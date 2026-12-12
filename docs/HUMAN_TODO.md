@@ -50,3 +50,23 @@ and the balance. It never prints the mnemonic or a provider key.
    avoid it; a local `server/.env` is enough for `npm run cardano:ping`.
 5. Run `npm run cardano:ping`. It must print `balance:` with a positive ADA
    amount. A zero balance means the faucet transfer has not arrived yet.
+
+## M084 — UGC multi-signature officer key hashes
+
+1. Provide three distinct Cardano preprod payment verification key hashes
+   (56-character hex Blake2b-224 hashes) for the three UGC officers in
+   `deployments/ugc-officers.json` (see `deployments/ugc-officers.example.json`):
+
+   ```json
+   {
+     "keyHashes": [
+       "<officer-1-56-hex-key-hash>",
+       "<officer-2-56-hex-key-hash>",
+       "<officer-3-56-hex-key-hash>"
+     ]
+   }
+   ```
+
+2. Run `npm run cardano:multisig` (`tsx scripts/make-ugc-multisig.ts`). It writes
+   the `atLeast 2` native script, `policyId`/`scriptHash`, `address`,
+   `scriptCbor`, and `keyHashes` into `deployments/preprod.json`.

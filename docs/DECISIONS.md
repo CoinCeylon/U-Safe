@@ -499,3 +499,8 @@ fixing agent did not commit anything; all changes are left for human review.
   with `aiken-lang/stdlib` pinned at `v4.0.0` in `contracts/aiken/aiken.toml`
   and `contracts/aiken/aiken.lock`. Root script `npm run aiken:check` runs
   `aiken check contracts/aiken`.
+- M084: `scripts/make-ugc-multisig.ts` uses Mesh `resolveNativeScriptHash` and
+  `serializeNativeScript(script, undefined, 0)` (preprod `networkId = 0`,
+  since `resolveNativeScriptAddress` is marked deprecated in `@meshsdk/core`)
+  to build the 2-of-3 `atLeast` native script and write `ugcMultisig` into
+  `deployments/preprod.json`.
