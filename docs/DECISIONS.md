@@ -1019,3 +1019,10 @@ fixing agent did not commit anything; all changes are left for human review.
 - Status meaning (documented in file header): `done` = Done-when met; `blocked` = code and offline tests complete, only a human-supplied live step missing; `partial` = something missing that is not only a human-supplied step.
 - Overrides applied for honesty: M095, M108, M109, M110 -> `blocked` (live testnet/indexer/relay/contract verification still human-blocked). M020/M050/M062 kept `partial`; M081/M084/M091/M092/M093/M094/M107/M114/M116/M117 kept as-is.
 - `TOOLING` entries collapsed by the same one-per-id rule (archive retains both original lines).
+
+## M116 - remaining write-action wrappers
+
+- Wrapped remaining named web write actions with the existing `createActionStatus` pattern (submitted/confirmed/failed/timeout + Retry): university status/outcome, roster import/rollover/reissue, university key registration + authority-key registration; UGC status/outcome, reopen, internal note (sealed once, same blob/hash reused on retry), register-university proposal. Student filing/support and UGC approval were already wrapped.
+- Retry keeps the already-prepared payload (same sealed outcome/note blob hash/text, same request body/file text/email). No nullifier/commitment is logged or shown.
+- Added a guard test (`apps/web/src/ui/actionStatus.guard.test.ts`) that fails if a new POST/PUT/PATCH/DELETE web call is added outside the allowlisted/wrapped set.
+- "Stop the proof server mid-action" remains blocked (needs real proof server); timeout/failure+retry covered by fake-clock/offline tests.

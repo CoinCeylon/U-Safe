@@ -252,3 +252,12 @@ Koios), completed `npm run deploy:cardano` so `deployments/preprod.json` and
      registrar + 2 officer signatures succeeds with certificate tx id and
      `PASS: mintCertificate succeeded with registrar + 2 officer signatures`.
 3. Record only addresses/hashes/tx ids (no mnemonics/keys/signatures/provider tokens).
+
+## M116 - literal "stop the proof server mid-action" check (blocked)
+
+Code/offline tests are complete (actionStatus wrapper + guard + retry/timeout tests). The literal mid-action proof-server failure needs a real proof server.
+
+1. Run the real proof server and the app in testnet mode.
+2. Start a student filing/support action that requires proving.
+3. Stop the proof server mid-action; confirm UI shows a clear failure/timeout message and a Retry button (no nullifier/commitment shown).
+4. Restart the proof server and press Retry; confirm the same prepared action completes (same nullifier/slot/payload) and the effect happens exactly once (no double count).

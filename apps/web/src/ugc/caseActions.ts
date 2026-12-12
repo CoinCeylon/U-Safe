@@ -11,6 +11,7 @@ import { button } from '../ui/button';
 import { card } from '../ui/card';
 import { textarea } from '../ui/textarea';
 import { toast } from '../ui/toast';
+import { createActionStatus } from '../ui/actionStatus';
 import type { StaffSession } from '../university/auth';
 import { getLoadedUgcKey } from './ugcKeys';
 import {
@@ -78,25 +79,27 @@ export const renderReopenControl = (
           'This cannot be undone by the university. Confirm to reopen.';
         return;
       }
-      action.disabled = true;
-      void (async () => {
+      const attempt = async (): Promise<void> => {
+        action.disabled = true;
+        status.setSubmitting('Submitted, waiting for confirmation…');
         try {
           await postReopen(session.token, complaint.id);
+          status.setConfirmed('Confirmed. Complaint reopened.');
           toast('Complaint reopened.', 'success');
           onUpdated();
         } catch (error) {
           action.disabled = false;
           confirm = false;
           action.textContent = 'Reopen complaint';
-          toast(
-            error instanceof Error ? error.message : 'Could not reopen.',
-            'danger',
-          );
+          const msg = error instanceof Error ? error.message : 'Could not reopen.';
+          status.setFailed(msg, () => { void attempt(); });
         }
-      })();
+      };
+      void attempt();
     },
   });
-  return card('Reopen', note, action);
+  const status = createActionStatus();
+  return card('Reopen', note, action, status.element);
 };
 
 export const renderAddNoteControl = (
@@ -120,6 +123,9 @@ export const renderAddNoteControl = (
   error.className = 'hidden text-sm text-danger';
   error.setAttribute('role', 'alert');
 
+  const status = createActionStatus();
+  let prepared: Awaited<ReturnType<typeof sealNote>> | null = null;
+  let preparedMessage = '';
   const submit = button({
     label: 'Add note',
     onClick: () => {
@@ -137,31 +143,47 @@ export const renderAddNoteControl = (
         return;
       }
       error.classList.add('hidden');
-      submit.disabled = true;
-      void (async () => {
+      const attempt = async (): Promise<void> => {
+        submit.disabled = true;
+        status.setSubmitting('Submitted, waiting for confirmation…');
+        const timeoutMs = 180_000;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('__timeout__')), timeoutMs);
+        });
         try {
-          const wrapped = await fetchWrappedCommunityKey(
-            session.token,
-            complaint.universityId,
-          );
-          const communityKey = await unwrapAesKeyBytes(
-            base64ToBytes(wrapped),
-            ugcKey.privateKey,
-          );
-          const sealed = await sealNote(message, communityKey);
-          await uploadNoteBlob(session.token, sealed);
-          await postComplaintNote(session.token, complaint.id, sealed.blobHash);
+          if (prepared === null || preparedMessage !== message) {
+            const wrapped = await fetchWrappedCommunityKey(session.token, complaint.universityId);
+            const communityKey = await unwrapAesKeyBytes(base64ToBytes(wrapped), ugcKey.privateKey);
+            prepared = await sealNote(message, communityKey);
+            preparedMessage = message;
+          }
+          const sealed = prepared;
+          await Promise.race([
+            (async () => {
+              await uploadNoteBlob(session.token, sealed);
+              await postComplaintNote(session.token, complaint.id, sealed.blobHash);
+            })(),
+            timeoutPromise,
+          ]);
+          status.setConfirmed('Confirmed. Note added.');
           toast('Note added.', 'success');
           onUpdated();
         } catch (caught) {
           submit.disabled = false;
-          error.textContent =
-            caught instanceof Error ? caught.message : 'Could not add the note.';
-          error.classList.remove('hidden');
+          if (caught instanceof Error && caught.message === '__timeout__') {
+            status.setTimeout(() => { void attempt(); });
+          } else {
+            const msg = caught instanceof Error ? caught.message : 'Could not add the note.';
+            status.setFailed(msg, () => { void attempt(); });
+          }
+        } finally {
+          if (timer) clearTimeout(timer);
         }
-      })();
+      };
+      void attempt();
     },
   });
 
-  return card('Add note', intro, field, error, submit);
+  return card('Add note', intro, field, error, status.element, submit);
 };

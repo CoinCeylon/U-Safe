@@ -14,6 +14,7 @@ import { unwrapAesKeyBytes } from "@usafe/crypto";
 import { button } from "../ui/button";
 import { card } from "../ui/card";
 import { toast } from "../ui/toast";
+import { createActionStatus } from "../ui/actionStatus";
 import type { StaffSession } from "../university/auth";
 import { getLoadedUgcKey } from "./ugcKeys";
 import {
@@ -164,37 +165,33 @@ const confirmTransition = (
     summary.append(item);
   }
 
-  const error = document.createElement("p");
-  error.className = "hidden text-sm text-danger";
-  error.setAttribute("role", "alert");
+  const status = createActionStatus();
 
   const { dialog, footer } = openDialog(config.title, summary);
 
   const confirm = button({
     label: config.confirmLabel,
     onClick: () => {
-      confirm.disabled = true;
-      confirm.textContent = "Submitting…";
-      void config
-        .run()
-        .then(() => {
-          closeDialog(dialog);
+      const attempt = async (): Promise<void> => {
+        confirm.disabled = true;
+        status.setSubmitting("Submitted, waiting for confirmation…");
+        try {
+          await config.run();
+          status.setConfirmed("Confirmed. Status updated.");
           toast("Status updated.", "success");
           options.onUpdated();
-        })
-        .catch((submitError: unknown) => {
+          closeDialog(dialog);
+        } catch (submitError: unknown) {
           confirm.disabled = false;
-          confirm.textContent = config.confirmLabel;
-          error.textContent =
-            submitError instanceof Error
-              ? submitError.message
-              : "The status change failed.";
-          error.classList.remove("hidden");
-        });
+          const message = submitError instanceof Error ? submitError.message : "The status change failed.";
+          status.setFailed(message, () => { void attempt(); });
+        }
+      };
+      void attempt();
     },
   });
   footer.append(confirm);
-  summary.append(error);
+  summary.append(status.element);
 };
 
 const openOutcomeModal = (options: UgcStatusControlOptions): void => {
@@ -270,6 +267,7 @@ const renderConfirmation = (
   error.className = "hidden text-sm text-danger";
   error.setAttribute("role", "alert");
 
+  const status = createActionStatus();
   const row = document.createElement("div");
   row.className = "flex justify-end gap-2";
   const back = button({
@@ -279,78 +277,69 @@ const renderConfirmation = (
       renderOutcomeForm(content, options, message);
     },
   });
+  let prepared: Awaited<ReturnType<typeof sealOutcomeDual>> | null = null;
   const confirm = button({
     label: "Confirm and finish",
     onClick: () => {
-      confirm.disabled = true;
-      confirm.textContent = "Sealing and uploading…";
-      const ugcKey = getLoadedUgcKey();
-      if (ugcKey === null) {
-        confirm.disabled = false;
-        confirm.textContent = "Confirm and finish";
-        error.textContent = "The UGC key is no longer loaded.";
-        error.classList.remove("hidden");
-        return;
-      }
-      void (async () => {
+      const attempt = async (): Promise<void> => {
+        confirm.disabled = true;
+        back.disabled = true;
+        status.setSubmitting("Submitted, waiting for confirmation…");
+        const ugcKey = getLoadedUgcKey();
+        if (ugcKey === null) {
+          confirm.disabled = false;
+          back.disabled = false;
+          status.setFailed("The UGC key is no longer loaded.");
+          return;
+        }
+        const timeoutMs = 180_000;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("__timeout__")), timeoutMs);
+        });
         try {
-          const communityKey = await unwrapCommunityKey(
-            options.session.token,
-            options.universityId,
-          );
-          if (communityKey === null) {
-            confirm.disabled = false;
-            confirm.textContent = "Confirm and finish";
-            error.textContent =
-              "The university community key is not available.";
-            error.classList.remove("hidden");
-            return;
+          let sealed = prepared;
+          if (sealed === null) {
+            const communityKey = await unwrapCommunityKey(options.session.token, options.universityId);
+            if (communityKey === null) throw new Error("The university community key is not available.");
+            sealed = await sealOutcomeDual(message, communityKey, options.ugcPublicKeyJwk);
+            prepared = sealed;
           }
-          const sealed = await sealOutcomeDual(
-            message,
-            communityKey,
-            options.ugcPublicKeyJwk,
-          );
-          await uploadOutcomeBlob(
-            options.session.token,
-            sealed.communityBlobHash,
-            sealed.communityBlobText,
-          );
-          await uploadOutcomeBlob(
-            options.session.token,
-            sealed.ugcBlobHash,
-            sealed.ugcBlobText,
-          );
-          await postUgcStatusChange(
-            options.session.token,
-            options.complaintId,
-            {
-              newStatus: "finished",
-              outcomeHash: sealed.outcomeHash,
-              outcomeLocator: sealed.communityBlobHash,
-              outcomeLocatorUgc: sealed.ugcBlobHash,
-            },
-          );
-          content.closest("dialog")?.close();
-          toast(
-            "Complaint finished. Students can read the outcome.",
-            "success",
-          );
+          await Promise.race([
+            (async () => {
+              await uploadOutcomeBlob(options.session.token, sealed.communityBlobHash, sealed.communityBlobText);
+              await uploadOutcomeBlob(options.session.token, sealed.ugcBlobHash, sealed.ugcBlobText);
+              await postUgcStatusChange(options.session.token, options.complaintId, {
+                newStatus: "finished",
+                outcomeHash: sealed.outcomeHash,
+                outcomeLocator: sealed.communityBlobHash,
+                outcomeLocatorUgc: sealed.ugcBlobHash,
+              });
+            })(),
+            timeoutPromise,
+          ]);
+          status.setConfirmed("Confirmed. Complaint finished.");
+          toast("Complaint finished. Students can read the outcome.", "success");
           options.onUpdated();
+          content.closest("dialog")?.close();
         } catch (submitError) {
           confirm.disabled = false;
-          confirm.textContent = "Confirm and finish";
-          error.textContent =
-            submitError instanceof Error
-              ? submitError.message
-              : "The status change failed.";
-          error.classList.remove("hidden");
+          back.disabled = false;
+          if (submitError instanceof Error && submitError.message === "__timeout__") {
+            status.setTimeout(() => { void attempt(); });
+          } else {
+            const msg = submitError instanceof Error ? submitError.message : "The status change failed.";
+            status.setFailed(msg, () => { void attempt(); });
+          }
+        } finally {
+          if (timer) clearTimeout(timer);
         }
-      })();
+      };
+      void attempt();
     },
   });
   row.append(back, confirm);
-  content.append(error, row);
+  content.append(status.element, error, row);
 };
 
 const unwrapCommunityKey = async (
