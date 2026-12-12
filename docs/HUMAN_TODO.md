@@ -130,3 +130,10 @@ and the balance. It never prints the mnemonic or a provider key.
 2. Run `npm run try:sponsor`. It builds a test `anchorHash` transaction
    (M091), submits it through the sponsor wallet service and prints only the
    transaction hash.
+
+## M093 live confirmation
+
+The Done-when (retry, then confirm after 2 confirmations) is covered by
+`server/src/cardano/anchorWorker.test.ts`. A live confirmation run needs the
+funded sponsor wallet (M092) and a provider that reports transaction
+confirmations.

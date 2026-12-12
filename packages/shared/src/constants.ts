@@ -174,3 +174,17 @@ export const SPONSOR_LOW_BALANCE_ADA = readPositiveInt(
   'SPONSOR_LOW_BALANCE_ADA',
   500,
 );
+
+// Anchor worker tuning (M093).
+export const ANCHOR_MAX_ATTEMPTS = readPositiveInt(
+  'ANCHOR_MAX_ATTEMPTS',
+  3,
+);
+export const ANCHOR_BACKOFF_BASE_SECONDS = readPositiveInt(
+  'ANCHOR_BACKOFF_BASE_SECONDS',
+  60,
+);
+export const ANCHOR_REQUIRED_CONFIRMATIONS = readPositiveInt(
+  'ANCHOR_REQUIRED_CONFIRMATIONS',
+  2,
+);

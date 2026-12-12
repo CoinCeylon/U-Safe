@@ -837,3 +837,16 @@ fixing agent did not commit anything; all changes are left for human review.
   {address, lovelace, ada}; a missing sponsor answers 503. The route uses
   the sponsor service through buildApp's dependency injection (optional
   sponsorService parameter).
+- M093: anchor hash encoding: `filingAnchorHash(complaintId, payloadHash)` =
+  `Sha256Adapter.hash('usafe/anchor/filing', utf8(complaintId), payloadHashBytes)`
+  and `statusAnchorHash(complaintId, status, historyIndex)` =
+  `Sha256Adapter.hash('usafe/anchor/status', utf8(complaintId), utf8(status), historyIndexBytes)`
+  where historyIndex is 8-byte big-endian. Both outputs are 32 bytes / 64 hex.
+- M093: the anchors table stores hashes only; `last_error` is redacted (Bearer
+  tokens, SPONSOR_MNEMONIC= lines) and truncated to 300 characters.
+- M093: exponential backoff is `next_attempt_at = now + base * 2^attempts`
+  with `base = ANCHOR_BACKOFF_BASE_SECONDS` (default 60); `createAnchorRepository`
+  takes an injectable clock for tests.
+- M093: the worker confirms a submitted anchor only when
+  `ANCHOR_REQUIRED_CONFIRMATIONS` (default 2) confirmations are reported; the
+  loop interval is unref'd so it never keeps the process alive.

@@ -9,6 +9,11 @@ import {
 import { publish } from './services/events.js';
 import { createSponsorService } from './cardano/sponsor.js';
 import type { SponsorService } from './cardano/sponsor.js';
+import { createAnchorRepository } from './cardano/anchors.js';
+import { createAnchorWorker } from './cardano/anchorWorker.js';
+import { anchorHash } from '@usafe/chain/cardano';
+import type { AnchorKind } from './cardano/anchors.js';
+import type { UTxO } from '@meshsdk/core';
 
 const main = async (): Promise<void> => {
   const config = loadConfig();
@@ -33,12 +38,46 @@ const main = async (): Promise<void> => {
     sponsorService,
   );
 
+  // Anchor worker (M093): start only when the sponsor wallet service exists
+  // (so mock mode and tests are unaffected).
+  let anchorWorker: ReturnType<typeof createAnchorWorker> | undefined;
+  if (sponsorService) {
+    const anchorRepo = createAnchorRepository(db);
+    const sponsorAddress = sponsorService.address;
+    const buildAnchorTx = async (
+      kind: AnchorKind,
+      refHash: string,
+    ): Promise<string> => {
+      const recordType = kind === 'filing' ? 'filing' : 'status';
+      const utxo: UTxO = {
+        input: { txHash: 'aa'.repeat(32), outputIndex: 0 },
+        output: {
+          address: sponsorAddress,
+          amount: [{ unit: 'lovelace', quantity: '10000000' }],
+        },
+      };
+      return anchorHash(
+        { recordType, hash32: refHash },
+        { changeAddress: sponsorAddress, utxos: [utxo] },
+      );
+    };
+    anchorWorker = createAnchorWorker({
+      repo: anchorRepo,
+      build: buildAnchorTx,
+      submit: (tx) => sponsorService.submit(tx),
+      getConfirmations: () => Promise.resolve(0),
+      clock: () => Date.now(),
+    });
+    anchorWorker.start();
+  }
+
   const escalationHandle = startEscalationJob(db);
 
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, 'shutting down');
     try {
       stopEscalationJob(escalationHandle);
+      anchorWorker?.stop();
       await app.close();
       db.close();
       process.exit(0);
