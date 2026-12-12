@@ -36,9 +36,13 @@ export interface CertificateDatum {
   universityId: HexByteArray;
 }
 
-export type RegistryAction = 'UpdateCeiling' | 'Suspend' | 'Reinstate';
+export type RegistryAction = "UpdateCeiling" | "Suspend" | "Reinstate";
 
-export type DeadlineAction = 'MarkOverdue' | 'Close';
+export type DeadlineAction = "MarkOverdue" | "Close";
+
+export interface CertificateRedeemer {
+  registrarVkh: VerificationKeyHash;
+}
 
 /**
  * Plutus Data representation compatible with Mesh's `Data` type without
@@ -108,4 +112,11 @@ export const encodeRegistryAction = (action: RegistryAction): PlutusData => ({
 export const encodeDeadlineAction = (action: DeadlineAction): PlutusData => ({
   alternative: DEADLINE_ACTION_INDEX[action],
   fields: [],
+});
+
+export const encodeCertificateRedeemer = (
+  redeemer: CertificateRedeemer,
+): PlutusData => ({
+  alternative: 0,
+  fields: [redeemer.registrarVkh],
 });

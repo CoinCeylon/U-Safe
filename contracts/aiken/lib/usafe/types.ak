@@ -43,6 +43,11 @@ pub type DeadlineAction {
   Close
 }
 
+/// Redeemer for minting a resolution certificate, naming the signing registrar key hash.
+pub type CertificateRedeemer {
+  registrar_vkh: VerificationKeyHash,
+}
+
 test registry_datum_roundtrips_through_data() {
   let datum =
     RegistryDatum {
