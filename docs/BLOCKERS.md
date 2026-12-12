@@ -58,3 +58,10 @@ Server verifies real CIP-8 `signData` approvals (Mesh `checkSignature` +
 seam. "Appears on both chains" is blocked on funded preprod wallet, deployed
 scripts, real officer CIP-30 wallets/keys matching `deployments/preprod.json`,
 and Midnight testnet. Steps in `docs/HUMAN_TODO.md` (M117).
+
+## TOOLING — cardano:smoke live run (blocked on a human)
+
+`cardano:smoke` script and offline tests are in place, but live run is blocked
+on a funded preprod sponsor wallet, provider config, and a completed
+`deploy:cardano` (for `deployments/preprod.json` and `.dev-keys/ugc-officers.json`).
+Steps in `docs/HUMAN_TODO.md` (TOOLING - cardano:smoke).

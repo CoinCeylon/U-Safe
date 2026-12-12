@@ -227,3 +227,28 @@ phase (b) tx-signature merge seam. Live on-chain execution needs real setup.
    preprod explorer.
 7. Confirm matching Midnight circuit call/result through the real testnet ledger
    (mock mode already executes locally). Record only tx hashes/public IDs.
+
+## TOOLING - cardano:smoke live run (Human test 8, blocked)
+
+Code/offline tests are complete. Live run needs a funded sponsor wallet and a
+completed `deploy:cardano`.
+
+Prereqs (local, never commit secrets): `CARDANO_NETWORK=preprod`,
+`SPONSOR_MNEMONIC` (funded), provider config (`CARDANO_PROVIDER`/Blockfrost or
+Koios), completed `npm run deploy:cardano` so `deployments/preprod.json` and
+`.dev-keys/ugc-officers.json` exist.
+
+1. Default (deadline) smoke:
+   - Run `npm run cardano:smoke`
+   - Expect: lock tx id printed; immediate `markOverdue` attempt is rejected and
+     script prints `PASS: early MarkOverdue was rejected`; countdown waits past
+     deadline (no busy loop); retry prints `markOverdue` tx id and
+     `PASS: MarkOverdue succeeded after deadline`; close tx id and
+     `PASS: closeDeadline succeeded`. Exit code 0.
+2. Certificate smoke:
+   - Run `npm run cardano:smoke -- --certificate`
+   - Expect: only-registrar signature attempt rejected with
+     `PASS: mintCertificate with only registrar signature was rejected`; then
+     registrar + 2 officer signatures succeeds with certificate tx id and
+     `PASS: mintCertificate succeeded with registrar + 2 officer signatures`.
+3. Record only addresses/hashes/tx ids (no mnemonics/keys/signatures/provider tokens).

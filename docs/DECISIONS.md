@@ -992,3 +992,15 @@ fixing agent did not commit anything; all changes are left for human review.
   calls CIP-30 `signData` when a wallet is available.
 - UGC_ACTION_SECRET remains in config for compatibility but is no longer used by
   the UGC approval verification path.
+
+## TOOLING - cardano:smoke (Human test 8)
+
+- Verified Mesh/script APIs from existing code and installed types before use:
+  `MeshWallet` (`getUsedAddress().toBech32()`, `signTx(tx, true)`, `submitTx`),
+  `resolvePaymentKeyHash` (`@meshsdk/core`), and M091 builders
+  `lockDeadline`/`markOverdue`/`closeDeadline`/`mintCertificate` plus
+  `buildScripts` (`@usafe/chain/cardano`). No new Mesh/Midnight API names invented.
+- Smoke script (`scripts/cardano-smoke.ts`, `npm run cardano:smoke`) refuses
+  unless `CARDANO_NETWORK=preprod` and `deployments/preprod.json` exists. It
+  uses sponsor + `.dev-keys/ugc-officers.json` wallets (local signing only) and
+  prints only addresses/hashes/tx ids/PASS/FAIL (no mnemonics/keys/signatures/tokens).
