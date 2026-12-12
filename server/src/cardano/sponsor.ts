@@ -6,7 +6,7 @@
 // is configured so the server can start in mock mode. Nothing here logs the
 // mnemonic; error scrubbing mirrors safeError in cardano-ping.ts.
 
-import { MeshWallet } from '@meshsdk/core';
+import { MeshWallet, type UTxO } from '@meshsdk/core';
 import {
   createProvider,
   formatAda,
@@ -19,6 +19,8 @@ import { SPONSOR_LOW_BALANCE_ADA } from '@usafe/shared';
 
 export interface ProviderLike {
   submitTx(tx: string): Promise<string>;
+  fetchAddressUTxOs?(address: string): Promise<UTxO[]>;
+  fetchTxInfo?(hash: string): Promise<unknown>;
 }
 
 export interface WalletLike {
@@ -50,6 +52,10 @@ export interface SponsorService {
   getBalance(): Promise<string>;
   /** Sign and submit an unsigned transaction, returning its hash. */
   submit(unsignedTx: string): Promise<string>;
+  /** Fetch UTxOs for the sponsor address (used by anchor worker). */
+  getUtxos(): Promise<UTxO[]>;
+  /** Best-effort confirmation count for a submitted tx hash. */
+  getConfirmations(txHash: string): Promise<number>;
 }
 
 const LOW_BALANCE_WARN_INTERVAL_MS = 5 * 60 * 1000;
@@ -151,6 +157,26 @@ export const createSponsorService = async (
         return await provider.submitTx(signed);
       } catch (error) {
         throw new Error(safeError(error));
+      }
+    },
+    async getUtxos(): Promise<UTxO[]> {
+      if (!provider?.fetchAddressUTxOs) return [];
+      return provider.fetchAddressUTxOs(address);
+    },
+    async getConfirmations(txHash: string): Promise<number> {
+      if (!provider?.fetchTxInfo || typeof txHash !== 'string' || txHash.trim() === '') {
+        return 0;
+      }
+      try {
+        const info = (await provider.fetchTxInfo(txHash)) as Record<string, unknown>;
+        const n = info?.confirmations;
+        if (typeof n === 'number' && Number.isFinite(n) && n >= 0) return n;
+        if (info && typeof info === 'object' && ('block_height' in info || 'block' in info)) {
+          return 1;
+        }
+        return 0;
+      } catch {
+        return 0;
       }
     },
   };

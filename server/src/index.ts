@@ -15,7 +15,6 @@ import { createAnchorHooks } from './cardano/anchorHooks.js';
 import { reconcileAnchors } from './cardano/reconcile.js';
 import { anchorHash } from '@usafe/chain/cardano';
 import type { AnchorKind } from './cardano/anchors.js';
-import type { UTxO } from '@meshsdk/core';
 
 const main = async (): Promise<void> => {
   const config = loadConfig();
@@ -55,7 +54,8 @@ const main = async (): Promise<void> => {
   );
 
   // Anchor worker (M093): start only when the sponsor wallet service exists
-  // (so mock mode and tests are unaffected).
+  // (so mock mode and tests are unaffected). Uses real sponsor UTxOs and
+  // provider confirmation checks (no fake inputs).
   let anchorWorker: ReturnType<typeof createAnchorWorker> | undefined;
   if (sponsorService && anchorRepo) {
     const sponsorAddress = sponsorService.address;
@@ -64,23 +64,20 @@ const main = async (): Promise<void> => {
       refHash: string,
     ): Promise<string> => {
       const recordType = kind === 'filing' ? 'filing' : 'status';
-      const utxo: UTxO = {
-        input: { txHash: 'aa'.repeat(32), outputIndex: 0 },
-        output: {
-          address: sponsorAddress,
-          amount: [{ unit: 'lovelace', quantity: '10000000' }],
-        },
-      };
+      const utxos = await sponsorService.getUtxos();
+      if (utxos.length === 0) {
+        throw new Error('sponsor wallet has no UTxOs available for anchoring');
+      }
       return anchorHash(
         { recordType, hash32: refHash },
-        { changeAddress: sponsorAddress, utxos: [utxo] },
+        { changeAddress: sponsorAddress, utxos },
       );
     };
     anchorWorker = createAnchorWorker({
       repo: anchorRepo,
       build: buildAnchorTx,
       submit: (tx) => sponsorService.submit(tx),
-      getConfirmations: () => Promise.resolve(0),
+      getConfirmations: (txHash) => sponsorService.getConfirmations(txHash),
       clock: () => Date.now(),
     });
     anchorWorker.start();

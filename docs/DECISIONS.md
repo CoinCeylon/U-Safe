@@ -898,3 +898,9 @@ fixing agent did not commit anything; all changes are left for human review.
   `anchors` table. It reports missing, delayed (>5 min, not confirmed), and
   mismatching anchor rows; it never auto-fixes. Runs every 5 minutes in the
   server and on demand via `npm run reconcile` / `GET /api/admin/reconcile`.
+- M093 repair: removed fake anchor UTxO/zero-confirmation wiring from server
+  startup. Anchor worker now fetches real sponsor UTxOs via
+  `SponsorService.getUtxos()` and checks confirmations via
+  `SponsorService.getConfirmations()` (best-effort provider `fetchTxInfo`,
+  falls back to 0). Live anchor confirmation still requires funded preprod
+  sponsor and a provider that reports tx confirmations.
