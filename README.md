@@ -318,6 +318,16 @@ npm run deploy:midnight   # requires a funded testnet sponsor; currently blocked
 
 Troubleshooting: see the Docker setup table in [`docs/HUMAN_TODO.md`](docs/HUMAN_TODO.md). The proof server is only needed for real Midnight proving (testnet); `CHAIN_MODE=mock` works without Docker.
 
+### Run with Docker (full project)
+
+For a Docker-only mock demo (no local Node/npm), see [`docs/DOCKER.md`](docs/DOCKER.md).
+
+```bash
+docker compose up --build                              # dev (hot reload)
+docker compose exec server sh -lc "cd /app && npm run seed:all"  # seed
+docker compose -f docker-compose.prod.yml up --build   # production-like (static web + server)
+```
+
 The testnet commands need the values described in [`docs/HUMAN_TODO.md`](docs/HUMAN_TODO.md). They do not run against the public network out of the box, and the repository does not include funded wallets.
 
 ## Configuration
