@@ -743,3 +743,26 @@ fixing agent did not commit anything; all changes are left for human review.
   a chain. The live indexer subscription (WebSocket/HTTP via the Midnight SDK)
   and the "complaint appears in all portals within 10 seconds" check need the
   funded testnet environment (docs/BLOCKERS.md).
+
+## Group 8: Cardano / Aiken (M081 to M094)
+
+- M081 uses `@meshsdk/core` 1.9.2 (declared `^1.9.1`, already used for CIP-8).
+  `BlockfrostProvider(projectId | baseUrl)` and `KoiosProvider('preprod', token?)`
+  are the real constructors. `KoiosProvider` in this version has `get()` but no
+  `fetchLatestBlock`, so the ping script calls `get('tip')` and maps
+  `hash`, `abs_slot`, `epoch_no` and `block_no`. Hosted blockfrost.io stopped
+  taking new sign-ups on 2026-12-01, so the default provider is public Koios
+  preprod when `BLOCKFROST_KEY` and `BLOCKFROST_URL` are empty.
+  `MeshWallet` with `networkId: 0` and `key: { type: 'mnemonic', words }` derives
+  CIP-1852 account 0 / address 0, which is the first Lace receive address.
+  The mnemonic is read from `server/.env` then the root `.env` and is never logged.
+- M082: Aiken toolchain installed via `aikup` `0.0.11` (`aiken v1.1.24+bacbeb3`),
+  project `usafe/aiken` initialized in `contracts/aiken` targeting `plutus = "v3"`,
+  with `aiken-lang/stdlib` pinned at `v4.0.0` in `contracts/aiken/aiken.toml`
+  and `contracts/aiken/aiken.lock`. Root script `npm run aiken:check` runs
+  `aiken check contracts/aiken`.
+- M084: `scripts/make-ugc-multisig.ts` uses Mesh `resolveNativeScriptHash` and
+  `serializeNativeScript(script, undefined, 0)` (preprod `networkId = 0`,
+  since `resolveNativeScriptAddress` is marked deprecated in `@meshsdk/core`)
+  to build the 2-of-3 `atLeast` native script and write `ugcMultisig` into
+  `deployments/preprod.json`.
