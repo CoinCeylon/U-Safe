@@ -766,3 +766,25 @@ fixing agent did not commit anything; all changes are left for human review.
   since `resolveNativeScriptAddress` is marked deprecated in `@meshsdk/core`)
   to build the 2-of-3 `atLeast` native script and write `ugcMultisig` into
   `deployments/preprod.json`.
+- M090: `packages/chain/src/cardano/blueprint.ts` loads the Aiken blueprint and
+  derives the four scripts with the real `@meshsdk/core` 1.9.2 APIs:
+  `applyParamsToScript(compiledCode, params)` (default `type: "Mesh"`, so a
+  byte-array parameter is a hex string), `resolveScriptHash(appliedCode, "V3")`
+  for the 56-hex script hash / policy id, and
+  `serializePlutusScript({ code, version: "V3" }, undefined, 0)` for preprod
+  script addresses (`resolvePlutusScriptAddress` is deprecated in this
+  version). Validator titles are the generated blueprint titles
+  `accreditation.accreditation.mint`, `registry.registry.spend`,
+  `deadline.deadline.spend` and `certificate.certificate.mint`; the duplicate
+  `.else` entries are ignored. Parameter order is accreditation first
+  (multisig hash), then registry (multisig hash, accreditation policy id);
+  deadline takes none and certificate takes the multisig hash.
+- M090: `plutus.json` stays a git-ignored Aiken build artifact. Root
+  `npm run aiken:build` runs `aiken build` inside `contracts/aiken` and is
+  inserted into `npm run check` before `npm run test`, so the blueprint tests
+  always see a fresh file. A clean checkout must also have the generated
+  Compact bindings (`npm run compact:build`) before typecheck, as before.
+- M090: the web bundle must never pull Mesh or Node file access, so
+  `blueprint.ts` is exposed only through the new `@usafe/chain/cardano`
+  subpath export (`packages/chain/src/cardano/index.ts`); the package root
+  re-exports nothing from `cardano/` except the existing `types`.
