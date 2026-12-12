@@ -9,6 +9,9 @@ const html = (path: string): string => fileURLToPath(new URL(path, import.meta.u
 // isolated test harnesses run their own server/database and multiple web
 // origins without disturbing a developer's running instance.
 const apiTarget = process.env.VITE_API_TARGET ?? 'http://127.0.0.1:3000';
+// Midnight proof server (D1). Proxied in dev to avoid CORS uncertainty with the
+// proof-server image; browser code should use /proof as the default dev URL.
+const proofTarget = process.env.PROOF_SERVER_URL ?? 'http://127.0.0.1:6300';
 
 export default defineConfig({
   // The Mesh SDK (Lace wallet) uses Node built-ins (crypto, Buffer, process).
@@ -18,6 +21,12 @@ export default defineConfig({
       '/api': {
         target: apiTarget,
         changeOrigin: true,
+      },
+      // Dev-only proof server proxy (D1). Avoids CORS preflight uncertainty.
+      '/proof': {
+        target: proofTarget,
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/proof/, ''),
       },
     },
   },

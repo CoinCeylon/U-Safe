@@ -90,6 +90,7 @@ import {
 import { formatAda } from "../../scripts/cardano-ping";
 import { createAnchorHooks, type AnchorHooks } from "./cardano/anchorHooks.js";
 import { reconcileAnchors } from "./cardano/reconcile.js";
+import { createProofServerStatusChecker } from "./services/proofServerStatus.js";
 
 const otpRequestSchema = z.object({ email: z.string().email() });
 const otpVerifySchema = z.object({
@@ -371,6 +372,11 @@ export const buildApp = async (
     }
   };
 
+  const checkProofServer = createProofServerStatusChecker({
+    getMode: () => config.CHAIN_MODE,
+    getUrl: () => config.PROOF_SERVER_URL,
+  });
+
   app.get('/api/health', async () => {
     let cardanoProviderStatus = 'unconfigured';
     let cardanoSponsorBalance: { lovelace: string; ada: string } | null = null;
@@ -401,14 +407,7 @@ export const buildApp = async (
                 ? 'configured'
                 : 'unconfigured',
         },
-        proofServer: {
-          status:
-            config.CHAIN_MODE !== 'testnet'
-              ? 'disabled'
-              : config.PROOF_SERVER_URL?.trim()
-                ? 'configured'
-                : 'unconfigured',
-        },
+        proofServer: await checkProofServer(),
         contractAddress:
           typeof config.MIDNIGHT_CONTRACT_ADDRESS === 'string' &&
           config.MIDNIGHT_CONTRACT_ADDRESS.trim() !== ''

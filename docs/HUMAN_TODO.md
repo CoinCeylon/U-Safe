@@ -253,14 +253,36 @@ Koios), completed `npm run deploy:cardano` so `deployments/preprod.json` and
      `PASS: mintCertificate succeeded with registrar + 2 officer signatures`.
 3. Record only addresses/hashes/tx ids (no mnemonics/keys/signatures/provider tokens).
 
+## Docker setup (Midnight proof server)
+
+1. Install Docker Desktop (macOS) and confirm: `docker --version`
+2. Start Docker Desktop and confirm the daemon: `docker info`
+3. Check prerequisites: `npm run docker:check` (PASS means Docker is ready)
+4. Start proof server (waits until healthy): `npm run proof:up`
+5. Verify: `npm run proof:health` (expect `Proof server is reachable...`)
+6. Useful: `npm run proof:status`, `npm run proof:logs`, stop with `npm run proof:down`
+
+Expected first pull: the pinned image `midnightntwrk/proof-server:8.1.0` may be several GB; the first `proof:up` can take a while.
+
+Troubleshooting:
+
+| Symptom | What to do |
+|---|---|
+| `docker:check` says not installed | Install Docker Desktop, reopen terminal, rerun `npm run docker:check` |
+| Docker daemon not running | Start Docker Desktop, then `docker info` should succeed |
+| Port 6300 already in use | Stop the other process/container using 6300, or change the host port mapping in `infra/proof-server/docker-compose.yml` (keep PROOF_SERVER_URL in sync) |
+| Image pull failure | Check network/VPN; retry `npm run proof:up`; confirm the pinned image tag exists in official Midnight docs/images |
+| Healthcheck never turns healthy | Run `npm run proof:logs` and `npm run proof:status`; confirm port 6300 is listening; retry `npm run proof:down` then `npm run proof:up` |
+| Apple Silicon (arm64) note | If the image has no arm64 build, add `platform: linux/amd64` only after verifying (slower under emulation). Current compose leaves platform unset because this was not verified here. |
+
 ## M116 - literal "stop the proof server mid-action" check (blocked)
 
 Code/offline tests are complete (actionStatus wrapper + guard + retry/timeout tests). The literal mid-action proof-server failure needs a real proof server.
 
-1. Run the real proof server and the app in testnet mode.
+1. Run the real proof server and the app in testnet mode (`npm run proof:up`, `npm run proof:health`).
 2. Start a student filing/support action that requires proving.
-3. Stop the proof server mid-action; confirm UI shows a clear failure/timeout message and a Retry button (no nullifier/commitment shown).
-4. Restart the proof server and press Retry; confirm the same prepared action completes (same nullifier/slot/payload) and the effect happens exactly once (no double count).
+3. Stop the proof server mid-action: `docker stop usafe-proof-server`. Confirm the UI shows a clear failure/timeout message and a Retry button (no nullifier/commitment shown).
+4. Restart the proof server: `docker start usafe-proof-server` (wait until healthy: `npm run proof:health`). Press Retry; confirm the same prepared action completes (same nullifier/slot/payload) and the effect happens exactly once (no double count).
 
 ## M117 - live "appears on both chains" (blocked)
 
