@@ -893,3 +893,8 @@ fixing agent did not commit anything; all changes are left for human review.
   lock and markOverdue/closeDeadline transactions are not submitted here because
   they require deployed Cardano scripts, a funded sponsor, and live UTxO
   selection; the hook points exist and are no-ops when unconfigured.
+- M115: reconciliation computes expected filing/status anchor hashes from
+  `ml_complaints` and `ml_history` (rowid order) and compares them to the
+  `anchors` table. It reports missing, delayed (>5 min, not confirmed), and
+  mismatching anchor rows; it never auto-fixes. Runs every 5 minutes in the
+  server and on demand via `npm run reconcile` / `GET /api/admin/reconcile`.

@@ -86,6 +86,7 @@ import {
 } from "./cardano/sponsor.js";
 import { formatAda } from "../../scripts/cardano-ping";
 import { createAnchorHooks, type AnchorHooks } from "./cardano/anchorHooks.js";
+import { reconcileAnchors } from "./cardano/reconcile.js";
 
 const otpRequestSchema = z.object({ email: z.string().email() });
 const otpVerifySchema = z.object({
@@ -1037,6 +1038,14 @@ export const buildApp = async (
         return { error: 'not found' };
       }
       return { ok: true, staffId: id, authorityPublicKey: key };
+    },
+  );
+
+  app.get(
+    '/api/admin/reconcile',
+    { preHandler: requireStaff(['admin']) },
+    async () => {
+      return reconcileAnchors(db);
     },
   );
 

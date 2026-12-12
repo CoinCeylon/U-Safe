@@ -168,3 +168,4 @@ M111 | done | createLedger(mode) factory selects MockLedger or MidnightLedger, /
 M112 | done | student portal selects hash adapter by /api/health mode (Midnight keccak256 on testnet) and routes proof building through a mode-aware dispatch, keeping mock flow unchanged
 M113 | done | staff authority key link flow added (browser generates Midnight secret, passphrase-encrypted SecureStore backup, shows public key) with admin registration endpoint and staff record storage for university/UGC portals
 M114 | blocked | wired filing/status anchor hash enqueue hooks into complaint file/status routes; on-chain deadline UTxO, markOverdue and closeDeadline transactions remain blocked on deployed Cardano scripts and funded sponsor wallet
+M115 | done | reconciliation service/job compares complaints and history to anchors, reports missing/delayed/mismatching rows via GET /api/admin/reconcile and npm run reconcile (report-only)

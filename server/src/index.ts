@@ -12,6 +12,7 @@ import type { SponsorService } from './cardano/sponsor.js';
 import { createAnchorRepository } from './cardano/anchors.js';
 import { createAnchorWorker } from './cardano/anchorWorker.js';
 import { createAnchorHooks } from './cardano/anchorHooks.js';
+import { reconcileAnchors } from './cardano/reconcile.js';
 import { anchorHash } from '@usafe/chain/cardano';
 import type { AnchorKind } from './cardano/anchors.js';
 import type { UTxO } from '@meshsdk/core';
@@ -90,10 +91,16 @@ const main = async (): Promise<void> => {
   const escalationHandle =
     config.CHAIN_MODE === 'mock' ? startEscalationJob(db) : undefined;
 
+  // M115: reconciliation every 5 minutes (report only; never auto-fix).
+  const reconcileHandle = setInterval(() => {
+    void reconcileAnchors(db).catch(() => {});
+  }, 5 * 60 * 1000);
+
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, 'shutting down');
     try {
       if (escalationHandle) stopEscalationJob(escalationHandle);
+      clearInterval(reconcileHandle);
       anchorWorker?.stop();
       await app.close();
       db.close();
