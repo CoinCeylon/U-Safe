@@ -867,3 +867,14 @@ fixing agent did not commit anything; all changes are left for human review.
   Midnight wallet balance path is wired. The shared web frame banner shows
   `MOCK MODE: anonymity is simulated` or `TESTNET: connected to real chains`
   based on `/api/health`.
+- M112: the student portal reads chain mode from `/api/health` (cached) and
+  calls `setHashAdapter(MidnightHashAdapter)` before computing any commitment in
+  testnet mode; mock mode uses `Sha256Adapter`. `buildSupportProof` /
+  `buildFileProof` dispatch by mode. The testnet dispatch is a single hook
+  point (`apps/web/src/student/proofTestnet.ts`) for the M109 browser proving
+  flow (proof server + relay submit). Browser Midnight SDK proving is not wired
+  in this environment (no funded testnet / no browser SDK integration), so the
+  testnet hook fails with a clear message while mock mode remains unchanged.
+  Students enrolled in mock mode are NOT migrated to testnet: their commitments
+  were computed with SHA-256 and their receipts/roots belong to the mock DB, so
+  they must re-enroll on a fresh testnet deployment.

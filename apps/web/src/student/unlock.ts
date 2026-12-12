@@ -18,6 +18,7 @@ import {
   deriveStudentSecret,
   studentSecretMessage,
 } from '@usafe/crypto';
+import { ensureProofMode } from './proofMode';
 import {
   connectWallet,
   getAddress,
@@ -93,6 +94,7 @@ export async function getCommitment(): Promise<Uint8Array | null> {
   if (studentSecret === null) {
     return null;
   }
+  await ensureProofMode();
   return commitment(studentSecret);
 }
 
