@@ -1011,3 +1011,11 @@ fixing agent did not commit anything; all changes are left for human review.
 - `apps/web/vite.config.ts`: added `vite-plugin-wasm` to plugins (handles `.wasm` ESM integration for `@midnight-ntwrk/onchain-runtime-v4` pulled by compact-runtime). Did NOT keep `vite-plugin-top-level-await` in the final config because it failed production build with `@swc/core` `printSync` "missing field `type"`; instead set `build.target = 'es2022'` (supported by the app's Vite/ Rollup target) so top-level await emitted by wasm deps is valid.
 - Moved Midnight/WASM-backed exports (`MidnightHashAdapter`, `generateAuthoritySecret`, `authorityPublicKey`, `toHex`, `fromHex`) out of `@usafe/crypto` main entry into new subpath `@usafe/crypto/midnight` (`packages/crypto/src/midnight.ts`, package export `./midnight`). This prevents mock-mode web bundles from eagerly importing compact-runtime WASM.
 - Web loads midnight only via dynamic `import('@usafe/crypto/midnight')`: student `ensureProofMode()` when `/api/health` reports `testnet`; university/UGC authority-key generate/load only when the staff member uses the "Link my authority key" step. Mock mode never loads it.
+
+## PROGRESS tidy (M1-M117 status honesty)
+
+- `docs/PROGRESS.md` rewritten to one line per milestone (`Mxxx | status | sentence`) in numeric/grouped order; full pre-tidy history kept verbatim in `docs/PROGRESS_ARCHIVE.md` (owner-authorised full rewrite of PROGRESS.md only).
+- Status normalization: `fixed`/`tested` -> `done`; last status wins per milestone; if a milestone had multiple lines the sentence is the original `done` line (or first line if none) and `(later corrections: see docs/PROGRESS_ARCHIVE.md)` is appended.
+- Status meaning (documented in file header): `done` = Done-when met; `blocked` = code and offline tests complete, only a human-supplied live step missing; `partial` = something missing that is not only a human-supplied step.
+- Overrides applied for honesty: M095, M108, M109, M110 -> `blocked` (live testnet/indexer/relay/contract verification still human-blocked). M020/M050/M062 kept `partial`; M081/M084/M091/M092/M093/M094/M107/M114/M116/M117 kept as-is.
+- `TOOLING` entries collapsed by the same one-per-id rule (archive retains both original lines).
