@@ -878,3 +878,13 @@ fixing agent did not commit anything; all changes are left for human review.
   Students enrolled in mock mode are NOT migrated to testnet: their commitments
   were computed with SHA-256 and their receipts/roots belong to the mock DB, so
   they must re-enroll on a fresh testnet deployment.
+- M113: a Midnight authority secret is a random 32-byte value generated in the
+  browser; its public key is `keccak256(secret)` (Compact runtime, matching the
+  M100 authority circuit). The secret is stored only as a passphrase-encrypted
+  SecureStore backup (`authorityKeyBackup:*`) in IndexedDB; the server stores
+  only the 32-byte hex public key on `staff.authority_public_key` via
+  `PUT /api/admin/staff/:id/authority-key` (admin-only). University/UGC key
+  setup pages expose the one-time "Authority key (Midnight)" link/generate
+  flow. Real on-chain registration/calls remain blocked by unfunded Midnight
+  testnet wiring; mock-mode role enforcement remains the source of status
+  permissions.

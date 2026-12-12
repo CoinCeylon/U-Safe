@@ -1004,6 +1004,39 @@ export const buildApp = async (
     return { staff };
   });
 
+  // M113: register a staff authority public key (admin only). The secret stays
+  // in the browser; only the keccak256 public key is stored. In mock mode this
+  // records the key for the demo; real Midnight contract registration is wired
+  // when the testnet authority flow is available.
+  app.put<{ Params: { id: string }; Body: { authorityPublicKey?: string } }>(
+    '/api/admin/staff/:id/authority-key',
+    { preHandler: requireStaff(['admin']) },
+    async (request, reply) => {
+      const id = Number(request.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        reply.code(400);
+        return { error: 'invalid staff id' };
+      }
+      const body = request.body as { authorityPublicKey?: unknown } | null;
+      const key =
+        body && typeof body.authorityPublicKey === 'string'
+          ? body.authorityPublicKey.trim().toLowerCase()
+          : '';
+      if (!/^[0-9a-f]{64}$/.test(key)) {
+        reply.code(400);
+        return { error: 'authorityPublicKey must be a 32-byte hex string' };
+      }
+      const result = db
+        .prepare('UPDATE staff SET authority_public_key = ? WHERE id = ?')
+        .run(key, id);
+      if (result.changes === 0) {
+        reply.code(404);
+        return { error: 'not found' };
+      }
+      return { ok: true, staffId: id, authorityPublicKey: key };
+    },
+  );
+
   // M074: UGC multi-signature actions. Any UGC officer can propose; the action
   // executes only after UGC_ACTION_APPROVALS_REQUIRED distinct officers approve.
   // University staff and unauthenticated callers are refused.

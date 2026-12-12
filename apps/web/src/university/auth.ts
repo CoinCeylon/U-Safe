@@ -17,6 +17,7 @@ export interface StaffInfo {
   universityId: string | null;
   displayName: string | null;
   address: string;
+  authorityPublicKey: string | null;
 }
 
 export interface StaffSession {
@@ -54,6 +55,8 @@ const parseStaff = (raw: Record<string, unknown>): StaffInfo => ({
   displayName:
     typeof raw.display_name === 'string' ? raw.display_name : null,
   address: String(raw.address),
+  authorityPublicKey:
+    typeof raw.authority_public_key === 'string' ? raw.authority_public_key : null,
 });
 
 const request = async <T>(
@@ -112,6 +115,10 @@ export const loadSession = (
             ? parsed.staff.displayName
             : null,
         address: String(parsed.staff.address),
+        authorityPublicKey:
+          typeof (parsed.staff as { authorityPublicKey?: unknown }).authorityPublicKey === 'string'
+            ? ((parsed.staff as { authorityPublicKey?: string }).authorityPublicKey ?? null)
+            : null,
       },
     };
   } catch {

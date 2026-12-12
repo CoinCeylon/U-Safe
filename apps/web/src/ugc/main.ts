@@ -101,6 +101,7 @@ const keySetupView = (): HTMLElement => {
   }
   void renderUgcKeySetup(section, {
     onChanged: () => router.navigate(router.currentPath()),
+    session,
   });
   return section;
 };

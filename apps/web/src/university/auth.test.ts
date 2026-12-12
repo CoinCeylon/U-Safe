@@ -35,6 +35,7 @@ describe('portal-specific staff sessions (M073)', () => {
         universityId: 'uni-1',
         displayName: 'University Admin',
         address: 'addr-university',
+        authorityPublicKey: null,
       },
     };
     const ugc: StaffSession = {
@@ -45,6 +46,7 @@ describe('portal-specific staff sessions (M073)', () => {
         universityId: null,
         displayName: 'Demo UGC Officer 1',
         address: 'addr-ugc',
+        authorityPublicKey: null,
       },
     };
 

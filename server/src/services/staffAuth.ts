@@ -11,6 +11,7 @@ export interface StaffAccount {
   display_name: string | null;
   address: string;
   public_key_jwk: string | null;
+  authority_public_key: string | null;
 }
 
 export interface StaffSession {
@@ -41,6 +42,8 @@ const rowToStaff = (row: Record<string, unknown>): StaffAccount => ({
   display_name: typeof row.display_name === 'string' ? row.display_name : null,
   address: String(row.address),
   public_key_jwk: typeof row.public_key_jwk === 'string' ? row.public_key_jwk : null,
+  authority_public_key:
+    typeof row.authority_public_key === 'string' ? row.authority_public_key : null,
 });
 
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -117,7 +120,7 @@ export const verifySession = (
   const row = db
     .prepare(
       `SELECT s.role, s.id, s.university_id, s.display_name, s.address,
-              s.public_key_jwk
+              s.public_key_jwk, s.authority_public_key
        FROM sessions sess JOIN staff s ON s.id = sess.staff_id
        WHERE sess.token_hash = ? AND sess.expires_at > ?`,
     )

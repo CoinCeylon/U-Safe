@@ -14,13 +14,23 @@ import {
   unlockStoredUgcBackup,
 } from './ugcKeys';
 
+import type { StaffSession } from '../university/auth';
+import {
+  generateAndStoreUgcAuthorityKey,
+  getLoadedUgcAuthorityKey,
+  hasStoredUgcAuthorityBackup,
+  ugcKeyStorage as ugcAuthorityStorage,
+  unlockStoredUgcAuthorityBackup,
+} from './ugcKeys';
+
 export interface UgcKeySetupOptions {
   onChanged: () => void;
+  session?: StaffSession | null;
 }
 
 export const renderUgcKeySetup = async (
   outlet: HTMLElement,
-  { onChanged }: UgcKeySetupOptions,
+  { onChanged, session }: UgcKeySetupOptions,
 ): Promise<void> => {
   const wrapper = document.createElement('section');
   wrapper.className = 'mx-auto flex w-full max-w-xl flex-col gap-4';
@@ -51,6 +61,10 @@ export const renderUgcKeySetup = async (
     wrapper.append(renderUnlockCard(storage, onChanged));
   }
   wrapper.append(renderImportCard(storage, onChanged));
+
+  if (session) {
+    wrapper.append(await renderAuthorityCard(session));
+  }
 };
 
 const renderLoaded = (
@@ -173,4 +187,65 @@ const errorMessage = (): HTMLParagraphElement => {
   error.className = 'hidden text-sm text-danger';
   error.setAttribute('role', 'alert');
   return error;
+};
+
+
+const renderAuthorityCard = async (session: StaffSession): Promise<HTMLElement> => {
+  const staffId = session.staff.id;
+  const storage = ugcAuthorityStorage();
+  const loaded = getLoadedUgcAuthorityKey();
+  const stored = loaded?.staffId === staffId || await hasStoredUgcAuthorityBackup(storage, staffId);
+  const body = document.createElement('div');
+  body.className = 'flex flex-col gap-3';
+  const status = document.createElement('p');
+  status.className = 'text-sm text-slate-600';
+  const keyBox = document.createElement('p');
+  keyBox.className = 'font-mono text-xs break-all text-slate-700';
+  const err = errorMessage();
+  const passField = input({ id: 'ugc-authority-passphrase', label: 'Authority key passphrase', type: 'password' });
+  const pass = passField.querySelector<HTMLInputElement>('input')!;
+
+  const show = (hex: string): void => {
+    status.textContent = session.staff.authorityPublicKey
+      ? 'Authority public key is registered for this account.'
+      : 'Authority public key (give this to an administrator to register):';
+    keyBox.textContent = hex;
+  };
+  if (loaded?.staffId === staffId) show(loaded.publicKeyHex);
+  else if (stored) status.textContent = 'An authority key backup exists in this browser. Unlock it with your passphrase.';
+  else status.textContent = 'No authority key linked yet. Generate one once and give the public key to an administrator.';
+
+  const actions = document.createElement('div');
+  actions.className = 'flex flex-wrap gap-2';
+  if (stored && !loaded) {
+    const unlock = button({ label: 'Unlock authority key', variant: 'secondary' });
+    unlock.addEventListener('click', () => {
+      unlock.disabled = true;
+      void unlockStoredUgcAuthorityBackup(storage, staffId, pass.value)
+        .then((k) => { err.classList.add('hidden'); show(k.publicKeyHex); unlock.textContent = 'Unlocked'; })
+        .catch((e: unknown) => { err.textContent = e instanceof Error ? e.message : String(e); err.classList.remove('hidden'); })
+        .finally(() => { unlock.disabled = false; });
+    });
+    actions.append(unlock);
+  }
+  if (!stored) {
+    const gen = button({ label: 'Generate authority key' });
+    gen.addEventListener('click', () => {
+      if (pass.value.length < 8) { err.textContent = 'Choose a passphrase with at least 8 characters.'; err.classList.remove('hidden'); return; }
+      gen.disabled = true;
+      void generateAndStoreUgcAuthorityKey(storage, staffId, pass.value)
+        .then(({ backupJson, publicKeyHex }) => {
+          err.classList.add('hidden');
+          const url = URL.createObjectURL(new Blob([backupJson], { type: 'application/json' }));
+          const a = document.createElement('a'); a.href = url; a.download = `usafe-ugc-authority-${staffId}.json`; a.click(); URL.revokeObjectURL(url);
+          show(publicKeyHex);
+          gen.replaceWith(document.createTextNode('Authority key generated. Backup downloaded.'));
+        })
+        .catch((e: unknown) => { err.textContent = e instanceof Error ? e.message : String(e); err.classList.remove('hidden'); })
+        .finally(() => { gen.disabled = false; });
+    });
+    actions.append(gen);
+  }
+  body.append(status, keyBox, passField, actions, err);
+  return card('Authority key (Midnight)', body);
 };

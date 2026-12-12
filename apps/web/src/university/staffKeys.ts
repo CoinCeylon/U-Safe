@@ -11,10 +11,14 @@
 import {
   IndexedDbStorage,
   SecureStore,
+  authorityPublicKey,
   exportPrivateKeyJwk,
   exportPublicKeyJwk,
+  fromHex,
+  generateAuthoritySecret,
   generateRoleKeyPair,
   importPrivateKeyJwk,
+  toHex,
   type StorageBackend,
 } from '@usafe/crypto';
 
@@ -198,4 +202,97 @@ export const publicKeyFingerprint = async (
     .map((byte) => byte.toString(16).padStart(2, '0'))
     .join('')
     .slice(0, 16);
+};
+
+// ---------------------------------------------------------------------------
+// Midnight authority key (M113). The secret is a random 32-byte value; its
+// keccak256 digest is the public key registered by an admin in the contract.
+// The secret is stored only as a passphrase-encrypted SecureStore backup.
+// ---------------------------------------------------------------------------
+
+export interface LoadedAuthorityKey {
+  staffId: number;
+  universityId: string;
+  publicKeyHex: string;
+  secretHex: string;
+}
+
+const authorityBackupKey = (universityId: string, staffId: number): string =>
+  `authorityKeyBackup:${universityId}:${staffId}`;
+
+let loadedAuthorityKey: LoadedAuthorityKey | null = null;
+export const getLoadedAuthorityKey = (): LoadedAuthorityKey | null => loadedAuthorityKey;
+export const clearLoadedAuthorityKey = (): void => {
+  loadedAuthorityKey = null;
+};
+
+export const hasStoredAuthorityBackup = async (
+  storage: StorageBackend,
+  universityId: string,
+  staffId: number,
+): Promise<boolean> =>
+  (await storage.getItem(authorityBackupKey(universityId, staffId))) !== null;
+
+export const generateAndStoreAuthorityKey = async (
+  storage: StorageBackend,
+  universityId: string,
+  staffId: number,
+  passphrase: string,
+): Promise<{ backupJson: string; publicKeyHex: string }> => {
+  const secret = generateAuthoritySecret();
+  const publicKeyHex = toHex(authorityPublicKey(secret));
+  const secretHex = toHex(secret);
+  const backupJson = await SecureStore.exportBackup(
+    { role: 'staff-authority', universityId, staffId: String(staffId), secretHex, publicKeyHex },
+    passphrase,
+  );
+  await storage.setItem(authorityBackupKey(universityId, staffId), backupJson);
+  loadedAuthorityKey = { staffId, universityId, publicKeyHex, secretHex };
+  return { backupJson, publicKeyHex };
+};
+
+export const unlockStoredAuthorityBackup = async (
+  storage: StorageBackend,
+  universityId: string,
+  staffId: number,
+  passphrase: string,
+): Promise<LoadedAuthorityKey> => {
+  const backupJson = await storage.getItem(authorityBackupKey(universityId, staffId));
+  if (backupJson === null) {
+    throw new Error('No stored authority key backup was found for this account.');
+  }
+  let keys: Record<string, string>;
+  try {
+    keys = await SecureStore.importBackup(backupJson, passphrase);
+  } catch {
+    throw new Error('Wrong passphrase or damaged authority key backup.');
+  }
+  if (keys.role !== 'staff-authority' || typeof keys.secretHex !== 'string') {
+    throw new Error('The backup file does not contain an authority key.');
+  }
+  const secret = fromHex(keys.secretHex);
+  if (secret.length !== 32) {
+    throw new Error('The authority secret must be 32 bytes.');
+  }
+  const publicKeyHex = toHex(authorityPublicKey(secret));
+  loadedAuthorityKey = { staffId, universityId, publicKeyHex, secretHex: toHex(secret) };
+  return loadedAuthorityKey;
+};
+
+export const registerAuthorityPublicKey = async (
+  token: string,
+  staffId: number,
+  authorityPublicKeyHex: string,
+): Promise<void> => {
+  const response = await fetch(`/api/admin/staff/${staffId}/authority-key`, {
+    method: 'PUT',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ authorityPublicKey: authorityPublicKeyHex }),
+  });
+  if (!response.ok) {
+    throw new Error(`The server rejected the authority key (status ${response.status}).`);
+  }
 };
