@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { checkSignature, resolvePaymentKeyHash } from '@meshsdk/core';
+import { addVKeyWitnessSetToTransaction } from '@meshsdk/core-cst';
 import { UGC_ACTION_APPROVALS_REQUIRED } from '@usafe/shared';
 import { z } from 'zod';
 import type { StaffAccount } from './staffAuth.js';
@@ -512,6 +513,21 @@ export const submitUgcTxSignature = async (
     .prepare('SELECT 1 FROM ugc_approvals WHERE action_id = ? AND officer_id = ?')
     .get(row.id, input.officer.id);
   if (!approved) throw new UgcActionError('not_officer', 'officer did not approve this action');
+
+  // Structural validation: witness must merge into the stored unsigned tx.
+  if (row.unsigned_tx) {
+    const txHex = row.unsigned_tx;
+    const wsHex = input.witnessSet;
+    const isHex = (v: string) => /^[0-9a-f]+$/i.test(v) && v.length % 2 === 0;
+    if (isHex(txHex)) {
+      if (!isHex(wsHex)) throw new UgcActionError('invalid_signature', 'invalid tx witness set');
+      try {
+        addVKeyWitnessSetToTransaction(txHex, wsHex);
+      } catch {
+        throw new UgcActionError('invalid_signature', 'invalid tx witness set');
+      }
+    }
+  }
 
   db.prepare(
     `INSERT OR IGNORE INTO ugc_tx_signatures (action_id, officer_id, witness_set, signed_at)

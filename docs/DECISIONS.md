@@ -1026,3 +1026,9 @@ fixing agent did not commit anything; all changes are left for human review.
 - Retry keeps the already-prepared payload (same sealed outcome/note blob hash/text, same request body/file text/email). No nullifier/commitment is logged or shown.
 - Added a guard test (`apps/web/src/ui/actionStatus.guard.test.ts`) that fails if a new POST/PUT/PATCH/DELETE web call is added outside the allowlisted/wrapped set.
 - "Stop the proof server mid-action" remains blocked (needs real proof server); timeout/failure+retry covered by fake-clock/offline tests.
+
+## M117 wiring - tx co-signing and submit (web/server)
+
+- Confirmed Mesh APIs (node_modules): `MeshWallet.signTx(unsignedTx, partialSign?, returnFullTx?)` and `signTxWitnesses(tx, keyHashes?)` in `@meshsdk/wallet` types; `addVKeyWitnessSetToTransaction(txHex, vkeyWitnessSet)` in `@meshsdk/core-cst` (export confirmed). Web uses CIP-30 `signTx(tx, true)` for partial witness; dev fallback uses `MeshWallet` (real ed25519) from a locally provided mnemonic (never sent to server).
+- Server stores only unsigned tx hex/hash and witness sets; verifies approver is one of the phase-(a) approving officers and structurally validates witness merge via `addVKeyWitnessSetToTransaction` for real hex txs. Merge = officer witness sets merged + sponsor `signTx`/submit (sponsor key only).
+- Real unsigned-tx build uses M091 builders (`registerUniversity` etc.) through `server/src/services/ugcTxBuilder.ts` when deployments/provider/UTxOs exist; fails closed when context missing (live blocked).

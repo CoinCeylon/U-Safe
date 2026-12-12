@@ -261,3 +261,14 @@ Code/offline tests are complete (actionStatus wrapper + guard + retry/timeout te
 2. Start a student filing/support action that requires proving.
 3. Stop the proof server mid-action; confirm UI shows a clear failure/timeout message and a Retry button (no nullifier/commitment shown).
 4. Restart the proof server and press Retry; confirm the same prepared action completes (same nullifier/slot/payload) and the effect happens exactly once (no double count).
+
+## M117 - live "appears on both chains" (blocked)
+
+Code/routes/web wiring/offline tests are in place. Live execution still needs human setup.
+
+1. Fund preprod sponsor wallet and configure provider env (`CARDANO_NETWORK=preprod`, provider key, `SPONSOR_MNEMONIC`) — never commit secrets.
+2. Run `deploy:cardano` so `deployments/preprod.json` has real `ugcMultisig` script hash/cbor/address and registry scripts/utxos.
+3. Ensure two UGC officer CIP-30 wallets correspond to `deployments/preprod.json` `ugcMultisig.keyHashes` (or dev mnemonics from `.dev-keys/ugc-officers.json` for dev mode).
+4. Start app in real/testnet mode. Propose a UGC action; officer A approves (CIP-8 signData). Officer B approves (CIP-8 signData) — action becomes `awaiting_tx_signatures` with unsigned tx.
+5. Officer A signs tx via wallet `signTx` (partial) and submits witness to `POST /api/ugc/actions/:id/sign-tx`; officer B does the same. Server merges witness sets + sponsor fee signature and submits.
+6. Confirm Cardano tx hash on preprod explorer and matching Midnight effect on Midnight testnet (real ledger). Record only tx hashes/public IDs.

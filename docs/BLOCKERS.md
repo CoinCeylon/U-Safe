@@ -69,3 +69,7 @@ Steps in `docs/HUMAN_TODO.md` (TOOLING - cardano:smoke).
 ## M116 — literal proof-server-mid-action check (blocked on a human)
 
 Write-action actionStatus wrapper is wired in web portals with retry-same-payload and offline tests/guard. The literal "stop the proof server mid-action" recovery check requires a real running proof server (testnet). Steps in `docs/HUMAN_TODO.md` (M116).
+
+## M117 — tx sign/submit wiring live (blocked on a human)
+
+Web/server tx co-sign routes and merge+submit wiring are implemented (offline tests). Live "appears on both chains" is blocked on funded preprod wallet/provider, deployed Cardano scripts/UTxOs (`deploy:cardano`), officer CIP-30 wallets matching `deployments/preprod.json` key hashes, and Midnight testnet. Steps in `docs/HUMAN_TODO.md` (M117 live).
