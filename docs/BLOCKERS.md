@@ -33,3 +33,12 @@ order and verification steps are in `docs/HUMAN_TODO.md` (M094). Until then
 `deployments/preprod.json` will not contain live mint transaction hashes per
 university and the M094 "done" gate (live run + second run skips everything) is
 not met.
+
+## M114 — Cardano deadline anchoring live explorer check (blocked on a human)
+
+Hook/queue/worker/migration code is implemented and `npm run check` passes, but
+the live preprod confirmation is blocked. It needs a funded sponsor wallet
+(`SPONSOR_MNEMONIC`, `SPONSOR_KEY_HASH`), a reachable preprod provider, and a
+finished Cardano deployment (`deployments/preprod.json` + compiled blueprint) so
+the worker can build/submit `deadline_lock`, `markOverdue`, and `closeDeadline`
+transactions. Exact steps are in `docs/HUMAN_TODO.md` (M114).

@@ -159,3 +159,34 @@ Notes:
 - `deployments/ugc-officers.json` contains public key hashes only. If it already exists with different hashes than the local dev keys, the script stops (it will not overwrite).
 - The registrar (CIP-68 user token recipient) is the sponsor address for this demo; real registrar wallets are later work.
 - Verify on a preprod explorer: each university has a recorded mint tx hash in `deployments/preprod.json`, the accreditation/reference tokens exist, and on-chain metadata contains hashes only (no personal data).
+
+## M114 - Cardano deadline anchoring live check (blocked)
+
+Code is complete and offline tests pass (`npm run check`). The remaining
+blocker is a live Cardano preprod confirmation.
+
+Needed from a human (secrets stay local, never committed):
+
+1. Fund/configure a preprod sponsor wallet and set local env (do not commit):
+   - `SPONSOR_MNEMONIC` (24 words)
+   - `SPONSOR_KEY_HASH` (56-hex sponsor/closer payment key hash)
+   - provider settings (`CARDANO_PROVIDER` / `BLOCKFROST_KEY` or Koios settings)
+   - keep `ANCHOR_HOOKS` unset/empty (or not `0`) so hooks enqueue.
+2. Finish Cardano deployment so deadline script context exists:
+   - run `npm run aiken:build` if needed
+   - run the deploy flow that produces `deployments/preprod.json` and compiled
+     blueprint context (`npm run deploy:cardano` / project deploy instructions)
+   - confirm `deployments/preprod.json` contains the UGC multisig hash and the
+     built scripts are loadable.
+3. Start server in testnet mode with DB migrations applied (`015_anchor_deadline_kinds.sql`).
+4. File a complaint (mock/student flow as supported by the environment), then
+   wait for the anchor worker to process.
+5. Verify on preprod explorer:
+   - a filing anchor tx is confirmed (anchors row kind `filing` confirmed)
+   - a `deadline_lock` tx is confirmed and a deadline script UTxO exists with
+     datum containing the complaint reference hash and deadline
+6. Trigger escalation and finish flows, then verify `deadline_overdue`
+   (`markOverdue`) and `deadline_close` (`closeDeadline`) txs are confirmed.
+7. Record tx hashes / explorer links in PROGRESS/notes (no secrets, no
+   identifiers). If any step fails, capture only path/status/duration and a
+   sanitized error.

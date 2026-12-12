@@ -904,3 +904,39 @@ fixing agent did not commit anything; all changes are left for human review.
   `SponsorService.getConfirmations()` (best-effort provider `fetchTxInfo`,
   falls back to 0). Live anchor confirmation still requires funded preprod
   sponsor and a provider that reports tx confirmations.
+
+## M114 - Cardano deadline anchoring hooks
+
+- Reused existing `@usafe/chain/cardano` M091 builders confirmed in source:
+  `lockDeadline`, `markOverdue`, `closeDeadline` (`packages/chain/src/cardano/tx.deadline.ts`)
+  and `buildScripts`/`readUgcMultisigHash` (`packages/chain/src/cardano/blueprint.ts`).
+  No new Mesh/Midnight API names were invented.
+- Migration `015_anchor_deadline_kinds.sql` rebuilds `anchors` to extend the
+  `kind` CHECK to `deadline_lock|deadline_overdue|deadline_close` (SQLite cannot
+  alter CHECK) while copying all existing rows and preserving the unique
+  `(kind, ref_hash)` index.
+- Added `deadline_utxos` table keyed by complaint reference hash (64-hex
+  filing anchor ref) with `deadline_ms`, `closer_key_hash` (56-hex), `tx_hash`,
+  `output_index`, `state`, timestamps. Values are hashes/public key hash/public
+  timing only; no plaintext, no emails, no complaint ids.
+- Hooks enqueue only (`createAnchorHooks`), wrapped in try/catch with no
+  identifiers logged; queue/DB failures never fail student actions.
+  `ANCHOR_HOOKS=0` disables hook enqueueing (empty in `.env.example`).
+- `onComplaintFiled` enqueues `filing` + `deadline_lock` and upserts pending
+  deadline UTxO metadata when `deadlineAt` and closer key hash are available.
+  `onStatusChanged` enqueues one status anchor per change. `onEscalated`
+  enqueues `deadline_overdue` with `next_attempt_at` at the deadline instant.
+  `onFinished` enqueues `deadline_close`.
+- Escalation hook is wired in `services/escalation.ts` via an optional callback
+  passed from `index.ts` (mock escalation path); finish hook is called from the
+  status route in `app.ts`. Filing hook now reads `deadline_at` from the mock
+  complaint row so the deadline datum is available.
+- Anchor worker enforces one in-flight transaction at a time (confirms submitted
+  first; skips new submission while any anchor is `submitted`) to avoid UTxO
+  selection races. It supports build results with `outputIndex` and optional
+  `onSubmitted`/`onFailed` bookkeeping for `deadline_utxos` state.
+- Live Cardano deadline tx build in `index.ts` is best-effort/wired for real
+  deployment (loads scripts from `deployments/preprod.json` + blueprint and uses
+  M091 builders). It remains blocked for live explorer confirmation until a
+  funded sponsor wallet and finished `deploy:cardano` provide real script/UTxO
+  context.

@@ -1198,11 +1198,14 @@ export const buildApp = async (
 
       try {
         const result = await complaints.fileComplaint(parsed.data);
+        const row = db
+          .prepare('SELECT deadline_at FROM ml_complaints WHERE id = ?')
+          .get(result.id) as { deadline_at: string } | undefined;
         void anchors
           .onComplaintFiled({
             complaintId: result.id,
             payloadHash: parsed.data.payloadHash,
-            deadlineAt: '',
+            deadlineAt: row?.deadline_at ?? '',
           })
           .catch(() => {});
         return result;
@@ -1281,7 +1284,17 @@ export const buildApp = async (
           })
           .catch(() => {});
         if (parsed.data.newStatus === 'finished') {
-          void anchors.onFinished({ complaintId: request.params.id }).catch(() => {});
+          const row = db
+            .prepare('SELECT payload_hash FROM ml_complaints WHERE id = ?')
+            .get(request.params.id) as { payload_hash: string } | undefined;
+          if (row?.payload_hash) {
+            void anchors
+              .onFinished({
+                complaintId: request.params.id,
+                payloadHash: row.payload_hash,
+              })
+              .catch(() => {});
+          }
         }
         return result;
       } catch (error) {

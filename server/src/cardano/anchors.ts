@@ -7,7 +7,12 @@
 import type Database from 'better-sqlite3';
 import { ANCHOR_BACKOFF_BASE_SECONDS } from '@usafe/shared';
 
-export type AnchorKind = 'filing' | 'status';
+export type AnchorKind =
+  | 'filing'
+  | 'status'
+  | 'deadline_lock'
+  | 'deadline_overdue'
+  | 'deadline_close';
 export type AnchorStatus = 'pending' | 'submitted' | 'confirmed' | 'failed';
 
 export interface AnchorRow {
@@ -25,6 +30,8 @@ export interface AnchorRow {
 export interface AnchorInput {
   kind: AnchorKind;
   refHash: string;
+  /** Optional epoch-ms due time (used to schedule overdue at the deadline). */
+  nextAttemptAt?: number;
 }
 
 export interface AnchorRepository {
@@ -53,7 +60,11 @@ const HEX_64 = /^[0-9a-f]{64}$/i;
 const MAX_ERROR_LENGTH = 300;
 
 const isAnchorKind = (value: unknown): value is AnchorKind =>
-  value === 'filing' || value === 'status';
+  value === 'filing' ||
+  value === 'status' ||
+  value === 'deadline_lock' ||
+  value === 'deadline_overdue' ||
+  value === 'deadline_close';
 
 /** Sanitise an error: redact provider tokens, drop mnemonics, cap length. */
 export const sanitizeError = (raw: string): string => {
@@ -96,15 +107,19 @@ export const createAnchorRepository = (
       !HEX_64.test(input.refHash)
     ) {
       throw new Error(
-        'anchor kind must be filing or status and ref_hash must be 64 hex',
+        'anchor kind must be a supported kind and ref_hash must be 64 hex',
       );
     }
+    const nextAttemptAt =
+      typeof input.nextAttemptAt === 'number' && Number.isFinite(input.nextAttemptAt)
+        ? Math.floor(input.nextAttemptAt)
+        : null;
     const result = db
       .prepare(
-        `INSERT OR IGNORE INTO anchors (kind, ref_hash, status, created_at)
-         VALUES (?, ?, 'pending', ?)`,
+        `INSERT OR IGNORE INTO anchors (kind, ref_hash, status, next_attempt_at, created_at)
+         VALUES (?, ?, 'pending', ?, ?)`,
       )
-      .run(input.kind, input.refHash, clock());
+      .run(input.kind, input.refHash, nextAttemptAt, clock());
     return (result.changes ?? 0) > 0;
   },
 
