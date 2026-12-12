@@ -1,26 +1,13 @@
 use aiken/collection/dict
 use aiken/collection/list
-use aiken/crypto.{ScriptHash, blake2b_224}
+use aiken/crypto.{ScriptHash}
 use aiken/primitive/bytearray
 use cardano/address.{Script}
 use cardano/assets.{PolicyId}
 use cardano/transaction.{InlineDatum, Output, Transaction, placeholder}
+use usafe/cip68.{cip68_ref_prefix, cip68_user_prefix, university_token_suffix}
 use usafe/multisig.{is_ugc_multisig_satisfied}
 use usafe/types.{RegistryDatum}
-
-/// CIP-68 (100) reference token prefix and (222) user token prefix.
-pub const cip68_ref_prefix: ByteArray = #"000643b0"
-
-pub const cip68_user_prefix: ByteArray = #"000de140"
-
-/// Derives the 28-byte-safe CIP-68 asset-name suffix for a university id.
-pub fn university_token_suffix(university_id: ByteArray) -> ByteArray {
-  if bytearray.length(university_id) <= 28 {
-    university_id
-  } else {
-    blake2b_224(university_id)
-  }
-}
 
 fn has_valid_reference_output(
   outputs: List<Output>,
