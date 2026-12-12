@@ -35,6 +35,7 @@
     "demo:cli": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; tsx scripts/demo-cli.ts'",
     "mail:test": "npm run mail:test -w server",
     "try:otp": "npm run try:otp -w server",
+    "try:sponsor": "npm run try:sponsor -w server",
     "try:blob": "npm run try:blob -w server",
     "try:event": "npm run try:event -w server",
     "midnight:ping": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; tsx scripts/midnightping.ts'",

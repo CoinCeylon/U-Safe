@@ -121,3 +121,12 @@ and the balance. It never prints the mnemonic or a provider key.
 3. Run `npm run cardano:dryrun`. It reads the real preprod sponsor UTxOs and
    prints only `name: ok (<bytes> bytes)` for each of the eight builders and
    `anchorHash`. It never signs or submits and never prints key material.
+
+## M092 — Sponsor wallet setup
+
+1. Set `SPONSOR_MNEMONIC` in `server/.env` (12, 15 or 24 words) and configure a
+   preprod provider (`CARDANO_PROVIDER=koios` with `KOIOS_TOKEN`, or
+   `BLOCKFROST_KEY`/`BLOCKFROST_URL`) as for M081.
+2. Run `npm run try:sponsor`. It builds a test `anchorHash` transaction
+   (M091), submits it through the sponsor wallet service and prints only the
+   transaction hash.

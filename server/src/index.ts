@@ -7,12 +7,31 @@ import {
   stopEscalationJob,
 } from './services/escalation.js';
 import { publish } from './services/events.js';
+import { createSponsorService } from './cardano/sponsor.js';
+import type { SponsorService } from './cardano/sponsor.js';
 
 const main = async (): Promise<void> => {
   const config = loadConfig();
   const db = openDatabase(config.DATABASE_PATH, './migrations');
   const ledger = new MockLedger(db, { publish });
-  const app = await buildApp(config, db, undefined, ledger, undefined, ledger);
+  // Sponsor wallet service (M092): create it from config when the sponsor
+  // mnemonic is set and pass it to the app for the /api/admin/sponsor route.
+  let sponsorService: SponsorService | undefined;
+  if (config.SPONSOR_MNEMONIC) {
+    const created = await createSponsorService({
+      mnemonic: config.SPONSOR_MNEMONIC,
+    });
+    sponsorService = created ?? undefined;
+  }
+  const app = await buildApp(
+    config,
+    db,
+    undefined,
+    ledger,
+    undefined,
+    ledger,
+    sponsorService,
+  );
 
   const escalationHandle = startEscalationJob(db);
 

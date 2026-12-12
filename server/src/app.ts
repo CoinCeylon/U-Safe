@@ -80,6 +80,11 @@ import {
   RelayInputError,
   RelayNotConfiguredError,
 } from "./services/relay.js";
+import {
+  createSponsorService,
+  type SponsorService,
+} from "./cardano/sponsor.js";
+import { formatAda } from "../../scripts/cardano-ping";
 
 const otpRequestSchema = z.object({ email: z.string().email() });
 const otpVerifySchema = z.object({
@@ -212,6 +217,7 @@ export const buildApp = async (
   ledger: EnrollmentLedger = new StubLedger(),
   blobDir?: string,
   complaintLedger?: ComplaintLedger,
+  sponsorService?: SponsorService,
 ): Promise<FastifyInstance> => {
   let mailer: Mailer = createMailer(config);
   let resolvedBlobDir = resolveBlobDir(blobDir);
@@ -252,6 +258,14 @@ export const buildApp = async (
     sponsorSeed: config.MIDNIGHT_SPONSOR_SEED,
     contractAddress: config.MIDNIGHT_CONTRACT_ADDRESS,
   });
+  // Sponsor wallet service (M092). The route /api/admin/sponsor reports 503
+  // when no SPONSOR_MNEMONIC is configured.
+  let sponsor: SponsorService | null = sponsorService ?? null;
+  if (sponsor === null && config.SPONSOR_MNEMONIC) {
+    sponsor = await createSponsorService({
+      mnemonic: config.SPONSOR_MNEMONIC,
+    });
+  }
   // Mock-mode key for UGC approval HMACs. A configured UGC_ACTION_SECRET wins;
   // otherwise the existing email-hash salt keeps local/demo installs working.
   const ugcActionSecret =
@@ -1400,6 +1414,26 @@ export const buildApp = async (
       }
       reply.code(500);
       return { error: "relay failed" };
+    }
+  });
+
+  // Sponsor wallet info (M092). Only staff with the admin role may read it.
+  // The response carries the sponsor address and lovelace total only.
+  app.get("/api/admin/sponsor", { preHandler: requireStaff(["admin"])}, async (request, reply) => {
+    if (sponsor === null) {
+      reply.code(503);
+      return { error: "sponsor is not configured" };
+    }
+    try {
+      const lovelace = await sponsor.getBalance();
+      return {
+        address: sponsor.address,
+        lovelace,
+        ada: formatAda(lovelace),
+      };
+    } catch {
+      reply.code(500);
+      return { error: "sponsor unavailable" };
     }
   });
 

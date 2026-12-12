@@ -820,3 +820,20 @@ fixing agent did not commit anything; all changes are left for human review.
 - M091: anchor metadata under label 8433 holds only a record type string and a
   32-byte hash as 64 hex characters (record type is capped at 64 UTF-8
   bytes). Label is ANCHOR_METADATA_LABEL = 8433.
+- M092: the sponsor service is built from the config (`SPONSOR_MNEMONIC`) and
+  returns null when it is empty, so the server starts in mock mode without a
+  sponsor. Wallet/provider construction mirrors scripts/cardano-ping.ts
+  (MeshWallet with networkId 0 and key type 'mnemonic', provider from
+  selectProvider/createProvider). `sponsorSubmit` signs with
+  wallet.signTx(unsignedTx) then submits the signed tx with
+  provider.submitTx, returning the tx hash.
+- M092: pure helpers (selectProvider, parseMnemonic, formatAda, safeError)
+  are imported from scripts/cardano-ping.ts rather than duplicated.
+  safeError scrubs provider tokens (Bearer ...) and never echoes the mnemonic.
+- M092: the low-balance warning uses SPONSOR_LOW_BALANCE_ADA
+  (packages/shared/src/constants.ts, default 500, env overridable) and is
+  throttled to once per 5 minutes via an in-memory timestamp.
+- M092: the /api/admin/sponsor route (requireStaff(["admin"])) returns
+  {address, lovelace, ada}; a missing sponsor answers 503. The route uses
+  the sponsor service through buildApp's dependency injection (optional
+  sponsorService parameter).

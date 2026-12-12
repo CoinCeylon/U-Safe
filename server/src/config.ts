@@ -33,6 +33,15 @@ const envSchema = z.object({
   PROOF_SERVER_URL: z.string().optional(),
   MIDNIGHT_SPONSOR_SEED: z.string().optional(),
   MIDNIGHT_CONTRACT_ADDRESS: z.string().optional(),
+  // Cardano preprod sponsor wallet (M092). Optional: without
+  // SPONSOR_MNEMONIC the sponsor service reports not configured and the
+  // /api/admin/sponsor route answers 503.
+  CARDANO_NETWORK: z.enum(['preprod']).optional(),
+  CARDANO_PROVIDER: z.string().optional(),
+  BLOCKFROST_KEY: z.string().optional(),
+  BLOCKFROST_URL: z.string().optional(),
+  KOIOS_TOKEN: z.string().optional(),
+  SPONSOR_MNEMONIC: z.string().optional(),
 });
 
 export type Config = z.infer<typeof envSchema>;
