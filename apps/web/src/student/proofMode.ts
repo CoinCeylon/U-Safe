@@ -1,7 +1,12 @@
-import { MidnightHashAdapter, Sha256Adapter, setHashAdapter } from '@usafe/crypto';
+import { Sha256Adapter, setHashAdapter } from '@usafe/crypto';
 import { getChainMode, type ChainMode } from '../lib/chainMode';
 
 let configured: ChainMode | null = null;
+
+export async function loadMidnightHashAdapter(): Promise<void> {
+  const { MidnightHashAdapter } = await import('@usafe/crypto/midnight');
+  setHashAdapter(new MidnightHashAdapter());
+}
 
 /**
  * Selects the hash adapter for the active chain mode before any commitment is
@@ -12,7 +17,7 @@ export async function ensureProofMode(): Promise<ChainMode> {
   const mode = await getChainMode();
   if (configured === mode) return mode;
   if (mode === 'testnet') {
-    setHashAdapter(new MidnightHashAdapter());
+    await loadMidnightHashAdapter();
   } else {
     setHashAdapter(new Sha256Adapter());
   }

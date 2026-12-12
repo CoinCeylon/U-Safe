@@ -4,7 +4,7 @@
 // runtime's `keccak256`) against the compiled `keccak256M098` Compact circuit
 // for a fixed test vector. Both must produce the identical 32-byte digest.
 
-import { MidnightHashAdapter } from '@usafe/crypto';
+import { MidnightHashAdapter } from '@usafe/crypto/midnight';
 import { pureCircuits } from './managed/hash-test/contract/index.js';
 import { describe, it, expect } from 'vitest';
 

@@ -1004,3 +1004,10 @@ fixing agent did not commit anything; all changes are left for human review.
   unless `CARDANO_NETWORK=preprod` and `deployments/preprod.json` exists. It
   uses sponsor + `.dev-keys/ugc-officers.json` wallets (local signing only) and
   prints only addresses/hashes/tx ids/PASS/FAIL (no mnemonics/keys/signatures/tokens).
+
+## M117-fix - Web build Wasm handling + lazy Midnight load
+
+- Added web dev deps (verified in `apps/web/package.json`): `vite-plugin-wasm@^3.6.0`, `vite-plugin-top-level-await@^1.6.0`.
+- `apps/web/vite.config.ts`: added `vite-plugin-wasm` to plugins (handles `.wasm` ESM integration for `@midnight-ntwrk/onchain-runtime-v4` pulled by compact-runtime). Did NOT keep `vite-plugin-top-level-await` in the final config because it failed production build with `@swc/core` `printSync` "missing field `type"`; instead set `build.target = 'es2022'` (supported by the app's Vite/ Rollup target) so top-level await emitted by wasm deps is valid.
+- Moved Midnight/WASM-backed exports (`MidnightHashAdapter`, `generateAuthoritySecret`, `authorityPublicKey`, `toHex`, `fromHex`) out of `@usafe/crypto` main entry into new subpath `@usafe/crypto/midnight` (`packages/crypto/src/midnight.ts`, package export `./midnight`). This prevents mock-mode web bundles from eagerly importing compact-runtime WASM.
+- Web loads midnight only via dynamic `import('@usafe/crypto/midnight')`: student `ensureProofMode()` when `/api/health` reports `testnet`; university/UGC authority-key generate/load only when the staff member uses the "Link my authority key" step. Mock mode never loads it.

@@ -11,16 +11,14 @@
 import {
   IndexedDbStorage,
   SecureStore,
-  authorityPublicKey,
   exportPrivateKeyJwk,
   exportPublicKeyJwk,
-  fromHex,
-  generateAuthoritySecret,
   generateRoleKeyPair,
   importPrivateKeyJwk,
-  toHex,
   type StorageBackend,
 } from '@usafe/crypto';
+
+const loadMidnightCrypto = () => import('@usafe/crypto/midnight');
 
 export interface LoadedRoleKey {
   universityId: string;
@@ -239,6 +237,7 @@ export const generateAndStoreAuthorityKey = async (
   staffId: number,
   passphrase: string,
 ): Promise<{ backupJson: string; publicKeyHex: string }> => {
+  const { authorityPublicKey, generateAuthoritySecret, toHex } = await loadMidnightCrypto();
   const secret = generateAuthoritySecret();
   const publicKeyHex = toHex(authorityPublicKey(secret));
   const secretHex = toHex(secret);
@@ -270,6 +269,7 @@ export const unlockStoredAuthorityBackup = async (
   if (keys.role !== 'staff-authority' || typeof keys.secretHex !== 'string') {
     throw new Error('The backup file does not contain an authority key.');
   }
+  const { authorityPublicKey, fromHex, toHex } = await loadMidnightCrypto();
   const secret = fromHex(keys.secretHex);
   if (secret.length !== 32) {
     throw new Error('The authority secret must be 32 bytes.');
