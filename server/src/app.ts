@@ -85,6 +85,7 @@ import {
   type SponsorService,
 } from "./cardano/sponsor.js";
 import { formatAda } from "../../scripts/cardano-ping";
+import { createAnchorHooks, type AnchorHooks } from "./cardano/anchorHooks.js";
 
 const otpRequestSchema = z.object({ email: z.string().email() });
 const otpVerifySchema = z.object({
@@ -218,6 +219,7 @@ export const buildApp = async (
   blobDir?: string,
   complaintLedger?: ComplaintLedger,
   sponsorService?: SponsorService,
+  anchorHooks?: AnchorHooks,
 ): Promise<FastifyInstance> => {
   let mailer: Mailer = createMailer(config);
   let resolvedBlobDir = resolveBlobDir(blobDir);
@@ -249,6 +251,7 @@ export const buildApp = async (
   );
   const complaints = complaintLedger ?? new MockLedger(db, { publish });
   const enrollmentProof = requireEnrollmentProof(complaints);
+  const anchors = anchorHooks ?? createAnchorHooks(null);
   // Midnight relay (M109): balances fees with the sponsor wallet and submits
   // student-proven transactions. Reports 503 until the testnet is configured.
   const relay = new MidnightRelayService({
@@ -1185,7 +1188,15 @@ export const buildApp = async (
       }
 
       try {
-        return await complaints.fileComplaint(parsed.data);
+        const result = await complaints.fileComplaint(parsed.data);
+        void anchors
+          .onComplaintFiled({
+            complaintId: result.id,
+            payloadHash: parsed.data.payloadHash,
+            deadlineAt: '',
+          })
+          .catch(() => {});
+        return result;
       } catch (error) {
         return ledgerErrorReply(reply, error);
       }
@@ -1240,7 +1251,7 @@ export const buildApp = async (
             complaintId: request.params.id,
           });
         }
-        return await complaints.updateStatus({
+        const result = await complaints.updateStatus({
           complaintId: request.params.id,
           newStatus: parsed.data.newStatus,
           outcomeHash: parsed.data.outcomeHash,
@@ -1248,6 +1259,22 @@ export const buildApp = async (
           outcomeLocatorUgc: parsed.data.outcomeLocatorUgc,
           ownerRole: staffOwnerRole(staff),
         });
+        const history = await complaints.getHistory({
+          viewerRole: staffOwnerRole(staff) === 'ugc' ? 'ugc' : 'university',
+          universityId: staff.university_id ?? undefined,
+          complaintId: request.params.id,
+        });
+        void anchors
+          .onStatusChanged({
+            complaintId: request.params.id,
+            status: parsed.data.newStatus,
+            historyIndex: Math.max(0, history.entries.length - 1),
+          })
+          .catch(() => {});
+        if (parsed.data.newStatus === 'finished') {
+          void anchors.onFinished({ complaintId: request.params.id }).catch(() => {});
+        }
+        return result;
       } catch (error) {
         return ledgerErrorReply(reply, error);
       }

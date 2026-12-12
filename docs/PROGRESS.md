@@ -167,3 +167,4 @@ M094 | blocked | deploy-cardano.ts builds contracts, generates/checks .dev-keys 
 M111 | done | createLedger(mode) factory selects MockLedger or MidnightLedger, /api/health reports mode plus Midnight/Cardano/sponsor status, and the shared portal banner shows MOCK MODE or TESTNET
 M112 | done | student portal selects hash adapter by /api/health mode (Midnight keccak256 on testnet) and routes proof building through a mode-aware dispatch, keeping mock flow unchanged
 M113 | done | staff authority key link flow added (browser generates Midnight secret, passphrase-encrypted SecureStore backup, shows public key) with admin registration endpoint and staff record storage for university/UGC portals
+M114 | blocked | wired filing/status anchor hash enqueue hooks into complaint file/status routes; on-chain deadline UTxO, markOverdue and closeDeadline transactions remain blocked on deployed Cardano scripts and funded sponsor wallet

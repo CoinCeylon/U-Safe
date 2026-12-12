@@ -11,6 +11,7 @@ import { createSponsorService } from './cardano/sponsor.js';
 import type { SponsorService } from './cardano/sponsor.js';
 import { createAnchorRepository } from './cardano/anchors.js';
 import { createAnchorWorker } from './cardano/anchorWorker.js';
+import { createAnchorHooks } from './cardano/anchorHooks.js';
 import { anchorHash } from '@usafe/chain/cardano';
 import type { AnchorKind } from './cardano/anchors.js';
 import type { UTxO } from '@meshsdk/core';
@@ -39,6 +40,8 @@ const main = async (): Promise<void> => {
     });
     sponsorService = created ?? undefined;
   }
+  const anchorRepo = sponsorService ? createAnchorRepository(db) : null;
+  const anchorHooks = createAnchorHooks(anchorRepo);
   const app = await buildApp(
     config,
     db,
@@ -47,13 +50,13 @@ const main = async (): Promise<void> => {
     undefined,
     ledger,
     sponsorService,
+    anchorHooks,
   );
 
   // Anchor worker (M093): start only when the sponsor wallet service exists
   // (so mock mode and tests are unaffected).
   let anchorWorker: ReturnType<typeof createAnchorWorker> | undefined;
-  if (sponsorService) {
-    const anchorRepo = createAnchorRepository(db);
+  if (sponsorService && anchorRepo) {
     const sponsorAddress = sponsorService.address;
     const buildAnchorTx = async (
       kind: AnchorKind,

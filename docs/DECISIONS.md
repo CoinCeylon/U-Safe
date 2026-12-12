@@ -888,3 +888,8 @@ fixing agent did not commit anything; all changes are left for human review.
   flow. Real on-chain registration/calls remain blocked by unfunded Midnight
   testnet wiring; mock-mode role enforcement remains the source of status
   permissions.
+- M114: filing and status routes enqueue domain-separated anchor hashes via
+  `createAnchorHooks` + `createAnchorRepository` (M093). On-chain deadline UTxO
+  lock and markOverdue/closeDeadline transactions are not submitted here because
+  they require deployed Cardano scripts, a funded sponsor, and live UTxO
+  selection; the hook points exist and are no-ops when unconfigured.
