@@ -176,7 +176,7 @@ export const safeError = (error: unknown): string => {
   return message.replace(/Bearer\s+\S+/gi, "Bearer [redacted]");
 };
 
-const loadSettings = (): Record<CardanoEnvKey, string | undefined> => {
+export const loadSettings = (): Record<CardanoEnvKey, string | undefined> => {
   const root = repoRoot();
   const files = [
     readEnvFile(resolve(root, "server", ".env")),
@@ -185,7 +185,7 @@ const loadSettings = (): Record<CardanoEnvKey, string | undefined> => {
   return cardanoSettings(process.env, files);
 };
 
-const createProvider = (
+export const createProvider = (
   kind: CardanoProviderKind,
   settings: Record<CardanoEnvKey, string | undefined>,
 ): BlockfrostProvider | KoiosProvider => {

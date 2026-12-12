@@ -167,3 +167,24 @@ const readHelplines = (): Helpline[] => {
 // Helpline numbers for the student help page, overridable with the HELPLINES
 // environment variable (a JSON array of {name, phone, description?}).
 export const HELPLINES: Helpline[] = readHelplines();
+
+// Sponsor wallet low-balance threshold (M092). The sponsor service warns
+// (once per N minutes) when its lovelace total drops below this many ADA.
+export const SPONSOR_LOW_BALANCE_ADA = readPositiveInt(
+  'SPONSOR_LOW_BALANCE_ADA',
+  500,
+);
+
+// Anchor worker tuning (M093).
+export const ANCHOR_MAX_ATTEMPTS = readPositiveInt(
+  'ANCHOR_MAX_ATTEMPTS',
+  3,
+);
+export const ANCHOR_BACKOFF_BASE_SECONDS = readPositiveInt(
+  'ANCHOR_BACKOFF_BASE_SECONDS',
+  60,
+);
+export const ANCHOR_REQUIRED_CONFIRMATIONS = readPositiveInt(
+  'ANCHOR_REQUIRED_CONFIRMATIONS',
+  2,
+);

@@ -743,3 +743,115 @@ fixing agent did not commit anything; all changes are left for human review.
   a chain. The live indexer subscription (WebSocket/HTTP via the Midnight SDK)
   and the "complaint appears in all portals within 10 seconds" check need the
   funded testnet environment (docs/BLOCKERS.md).
+
+## Group 8: Cardano / Aiken (M081 to M094)
+
+- M081 uses `@meshsdk/core` 1.9.2 (declared `^1.9.1`, already used for CIP-8).
+  `BlockfrostProvider(projectId | baseUrl)` and `KoiosProvider('preprod', token?)`
+  are the real constructors. `KoiosProvider` in this version has `get()` but no
+  `fetchLatestBlock`, so the ping script calls `get('tip')` and maps
+  `hash`, `abs_slot`, `epoch_no` and `block_no`. Hosted blockfrost.io stopped
+  taking new sign-ups on 2026-12-01, so the default provider is public Koios
+  preprod when `BLOCKFROST_KEY` and `BLOCKFROST_URL` are empty.
+  `MeshWallet` with `networkId: 0` and `key: { type: 'mnemonic', words }` derives
+  CIP-1852 account 0 / address 0, which is the first Lace receive address.
+  The mnemonic is read from `server/.env` then the root `.env` and is never logged.
+- M082: Aiken toolchain installed via `aikup` `0.0.11` (`aiken v1.1.24+bacbeb3`),
+  project `usafe/aiken` initialized in `contracts/aiken` targeting `plutus = "v3"`,
+  with `aiken-lang/stdlib` pinned at `v4.0.0` in `contracts/aiken/aiken.toml`
+  and `contracts/aiken/aiken.lock`. Root script `npm run aiken:check` runs
+  `aiken check contracts/aiken`.
+- M084: `scripts/make-ugc-multisig.ts` uses Mesh `resolveNativeScriptHash` and
+  `serializeNativeScript(script, undefined, 0)` (preprod `networkId = 0`,
+  since `resolveNativeScriptAddress` is marked deprecated in `@meshsdk/core`)
+  to build the 2-of-3 `atLeast` native script and write `ugcMultisig` into
+  `deployments/preprod.json`.
+- M090: `packages/chain/src/cardano/blueprint.ts` loads the Aiken blueprint and
+  derives the four scripts with the real `@meshsdk/core` 1.9.2 APIs:
+  `applyParamsToScript(compiledCode, params)` (default `type: "Mesh"`, so a
+  byte-array parameter is a hex string), `resolveScriptHash(appliedCode, "V3")`
+  for the 56-hex script hash / policy id, and
+  `serializePlutusScript({ code, version: "V3" }, undefined, 0)` for preprod
+  script addresses (`resolvePlutusScriptAddress` is deprecated in this
+  version). Validator titles are the generated blueprint titles
+  `accreditation.accreditation.mint`, `registry.registry.spend`,
+  `deadline.deadline.spend` and `certificate.certificate.mint`; the duplicate
+  `.else` entries are ignored. Parameter order is accreditation first
+  (multisig hash), then registry (multisig hash, accreditation policy id);
+  deadline takes none and certificate takes the multisig hash.
+- M090: `plutus.json` stays a git-ignored Aiken build artifact. Root
+  `npm run aiken:build` runs `aiken build` inside `contracts/aiken` and is
+  inserted into `npm run check` before `npm run test`, so the blueprint tests
+  always see a fresh file. A clean checkout must also have the generated
+  Compact bindings (`npm run compact:build`) before typecheck, as before.
+- M090: the web bundle must never pull Mesh or Node file access, so
+  `blueprint.ts` is exposed only through the new `@usafe/chain/cardano`
+  subpath export (`packages/chain/src/cardano/index.ts`); the package root
+  re-exports nothing from `cardano/` except the existing `types`.
+- M091: transaction builders live in packages/chain/src/cardano/tx.ts with one
+  responsibility per file: tx.common.ts (validation, UTxO/asset helpers,
+  typed TxBuildError), tx.registry.ts, tx.deadline.ts,
+  tx.certificate.ts and tx.anchor.ts. They are re-exported from
+  packages/chain/src/cardano/index.ts only (not from the package root), so the
+  web bundle still never imports Mesh or Node file access.
+- M091: builders only build and return the unsigned transaction hex; no
+  builder signs or submits. Signing/submission is left to the M092 sponsor
+  wallet service.
+- M091: builder construction is shared via createBuilder(ctx) with an
+  injected fetcher/evaluator (tests pass `evaluator: null` so fixed redeemers
+  are used and script evaluation is skipped; params come from
+  DEFAULT_PROTOCOL_PARAMETERS). Mesh 1.9.2 ships `OfflineFetcher`
+  (@meshsdk/provider, re-exported by @meshsdk/core) and it is sufficient for
+  offline tests.
+- M091: real Mesh 1.9.2 APIs used: MeshTxBuilder (marked deprecated in favor
+  of TxBuilder but usable; chainable txIn/txOut/mintPlutusScriptV3/
+  mintRedeemerValue/spendingPlutusScriptV3/txOutInlineDatumValue/
+  txInRedeemerValue/requiredSignerHash/txInCollateral/changeAddress/
+  selectUtxosFrom/invalidBefore/metadataValue/complete), OfflineFetcher,
+  DEFAULT_PROTOCOL_PARAMETERS, serializeNativeScript, slotToBeginUnixTime,
+  unixTimeToEnclosingSlot, pubKeyAddress + serializeAddressObj for bech32
+  address fixtures. Mesh differences: the `cst` namespace re-export cannot be
+  resolved by typescript-eslint (unsafe-* rules), so blake2b digests are
+  computed through a pinned signature adapter in tx.common.ts and bech32
+  address fixtures use the top-level pubKeyAddress/serializeAddressObj.
+- M091: `invalidBefore` sets an inclusive lower bound, and
+  `interval.is_entirely_after` needs a strictly later timestamp, so
+  preprodSlotAfter returns the slot after the one containing the deadline.
+- M091: anchor metadata under label 8433 holds only a record type string and a
+  32-byte hash as 64 hex characters (record type is capped at 64 UTF-8
+  bytes). Label is ANCHOR_METADATA_LABEL = 8433.
+- M092: the sponsor service is built from the config (`SPONSOR_MNEMONIC`) and
+  returns null when it is empty, so the server starts in mock mode without a
+  sponsor. Wallet/provider construction mirrors scripts/cardano-ping.ts
+  (MeshWallet with networkId 0 and key type 'mnemonic', provider from
+  selectProvider/createProvider). `sponsorSubmit` signs with
+  wallet.signTx(unsignedTx) then submits the signed tx with
+  provider.submitTx, returning the tx hash.
+- M092: pure helpers (selectProvider, parseMnemonic, formatAda, safeError)
+  are imported from scripts/cardano-ping.ts rather than duplicated.
+  safeError scrubs provider tokens (Bearer ...) and never echoes the mnemonic.
+- M092: the low-balance warning uses SPONSOR_LOW_BALANCE_ADA
+  (packages/shared/src/constants.ts, default 500, env overridable) and is
+  throttled to once per 5 minutes via an in-memory timestamp.
+- M092: the /api/admin/sponsor route (requireStaff(["admin"])) returns
+  {address, lovelace, ada}; a missing sponsor answers 503. The route uses
+  the sponsor service through buildApp's dependency injection (optional
+  sponsorService parameter).
+- M093: anchor hash encoding: `filingAnchorHash(complaintId, payloadHash)` =
+  `Sha256Adapter.hash('usafe/anchor/filing', utf8(complaintId), payloadHashBytes)`
+  and `statusAnchorHash(complaintId, status, historyIndex)` =
+  `Sha256Adapter.hash('usafe/anchor/status', utf8(complaintId), utf8(status), historyIndexBytes)`
+  where historyIndex is 8-byte big-endian. Both outputs are 32 bytes / 64 hex.
+- M093: the anchors table stores hashes only; `last_error` is redacted (Bearer
+  tokens, SPONSOR_MNEMONIC= lines) and truncated to 300 characters.
+- M093: exponential backoff is `next_attempt_at = now + base * 2^attempts`
+  with `base = ANCHOR_BACKOFF_BASE_SECONDS` (default 60); `createAnchorRepository`
+  takes an injectable clock for tests.
+- M093: the worker confirms a submitted anchor only when
+  `ANCHOR_REQUIRED_CONFIRMATIONS` (default 2) confirmations are reported; the
+  loop interval is unref'd so it never keeps the process alive.
+- M094: `scripts/deploy-cardano.ts` (`npm run deploy:cardano`, Node-20 nvm wrapper like `deploy:midnight`) is idempotent and refuses to run unless `CARDANO_NETWORK` is preprod. Order: `aiken build` (via `npm run aiken:build`), officer dev keys, UGC multisig info, script bindings, then live minting when a sponsor wallet is configured.
+- M094: officer demo mnemonics are stored as a JSON array of 24-word strings in git-ignored `.dev-keys/ugc-officers.json` (generated only when missing). Mesh 1.9.2 has no `MeshWallet.brew()`; mnemonic generation uses `AppWallet.brew()` from `@meshsdk/wallet` (returns `string[]`). Payment key hashes are derived with `new MeshWallet({networkId:0,key:{type:'mnemonic',words}}).getUsedAddress().toBech32()` then `deserializeAddress(...).pubKeyHash` (confirmed Mesh 1.9.2 API). Public hashes only are written to `deployments/ugc-officers.json` (`{keyHashes:[...]}`) when missing; if it exists with different hashes than the local dev keys, the script stops with a clear error and does not overwrite.
+- M094: per university mint builds `registerUniversity` (M091) with `universityId` = UTF-8 id hex, `nameHash` = plain SHA-256 hex of the university name (`node:crypto`, never the plain name on chain), `enrollmentCeiling` from the DB row or `1000000` default when missing/zero, and `registrarAddress` = sponsor address for the demo (real registrar wallets are later work). The multisig witness UTxO is funded by sending 5 ADA from the sponsor to the multisig address when none exists. Mint signing: two officer wallets sign with `signTx(tx, true)` (partial vkey witnesses) then the sponsor co-signs with `signTx(tx, true)` as fee payer, then `submitTx`; the tx hash is recorded into `deployments/preprod.json` immediately after submit before confirmation waiting. Re-runs skip any university with a recorded `mintTxHash` and skip an existing funded multisig UTxO.
+- M094: the script writes planned university records (null `mintTxHash`) and script bindings into `deployments/preprod.json` via targeted merge (existing keys preserved). Live minting is skipped with a clear message when `SPONSOR_MNEMONIC` is not configured; offline pure-logic tests cover planning, merge, idempotent re-run, dev/public hash mismatch rejection, and secret-field absence.
+- M094: `cardano:smoke` (Human test 8, roadmap steps 6-7) is not assigned to any M-number; it is intentionally not built here.
