@@ -169,3 +169,5 @@ M112 | done | student portal selects hash adapter by /api/health mode (Midnight 
 M113 | done | staff authority key link flow added (browser generates Midnight secret, passphrase-encrypted SecureStore backup, shows public key) with admin registration endpoint and staff record storage for university/UGC portals
 M114 | blocked | wired filing/status anchor hash enqueue hooks into complaint file/status routes; on-chain deadline UTxO, markOverdue and closeDeadline transactions remain blocked on deployed Cardano scripts and funded sponsor wallet
 M115 | done | reconciliation service/job compares complaints and history to anchors, reports missing/delayed/mismatching rows via GET /api/admin/reconcile and npm run reconcile (report-only)
+M116 | blocked | added shared action-status UI helper (submitted/confirmed/failed/timeout+retry) but did not wire every write action across all portals; proof-server-mid-action done-when remains testnet-dependent
+M117 | blocked | UGC HMAC approvals remain in mock mode; real CIP-30 signData officer signatures and on-chain Cardano/Midnight execution need funded testnet and wallet wiring
