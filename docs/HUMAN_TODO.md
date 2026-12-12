@@ -206,3 +206,24 @@ proof server.
    reused (same nullifier/slot) and the action ends as Confirmed or the
    already-used-nullifier case shows Confirmed (no double count).
 6. Record result (no nullifiers/commitments/secrets).
+
+## M117 - Real UGC multisig appears on both chains (blocked)
+
+Code/offline tests are complete for phase (a) CIP-8 approval verification and
+phase (b) tx-signature merge seam. Live on-chain execution needs real setup.
+
+1. Provide funded preprod sponsor wallet + provider config (no secrets in git).
+2. Ensure `deployments/preprod.json` contains real `ugcMultisig.keyHashes` and
+   deployed script refs; officer staff addresses must correspond to those keys.
+3. Connect real officer Cardano wallets (Lace/CIP-30) for two distinct UGC
+   officers.
+4. Propose a UGC action; each officer approves via wallet `signData` (canonical
+   action message). Confirm server accepts only registered officer keys and
+   rejects non-officer/duplicate/replay/expired.
+5. After 2 distinct approvals, confirm action becomes `awaiting_tx_signatures`
+   and server builds the correct unsigned tx (register/suspend/set_ceiling).
+6. Each approving officer co-signs with CIP-30 `signTx` (partial). Server merges
+   witness sets + sponsor fee signature and submits; confirm tx hash on Cardano
+   preprod explorer.
+7. Confirm matching Midnight circuit call/result through the real testnet ledger
+   (mock mode already executes locally). Record only tx hashes/public IDs.

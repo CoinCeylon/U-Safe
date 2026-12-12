@@ -30,19 +30,24 @@ const request = async <T>(
   path: string,
   token: string,
   method: 'GET' | 'POST' = 'GET',
+  body?: unknown,
 ): Promise<ApiResult<T>> => {
   try {
     const response = await fetch(path, {
       method,
-      headers: { authorization: `Bearer ${token}` },
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    let body: T | null = null;
+    let responseBody: T | null = null;
     try {
-      body = (await response.json()) as T;
+      responseBody = (await response.json()) as T;
     } catch {
-      body = null;
+      responseBody = null;
     }
-    return { ok: response.ok, status: response.status, body };
+    return { ok: response.ok, status: response.status, body: responseBody };
   } catch {
     return { ok: false, status: 0, body: null };
   }
@@ -112,11 +117,36 @@ export const renderUgcActions = async (
       });
       try {
         const result = await Promise.race([
-          request<UgcActionView>(
-            `/api/ugc/actions/${encodeURIComponent(action.id)}/${decision}`,
-            session.token,
-            'POST',
-          ),
+          (async () => {
+            const payloadHashBytes = await crypto.subtle.digest(
+              'SHA-256',
+              new TextEncoder().encode(JSON.stringify(action.payload)),
+            );
+            const payloadHash = Array.from(new Uint8Array(payloadHashBytes))
+              .map((b) => b.toString(16).padStart(2, '0'))
+              .join('');
+            const message = `usafe:ugc-action:v1|${action.kind}|${payloadHash}|${action.expiresAt ?? ''}`;
+            const hex = Array.from(new TextEncoder().encode(message))
+              .map((b) => b.toString(16).padStart(2, '0'))
+              .join('');
+            const cardano = (globalThis as unknown as { cardano?: Record<string, { enable?: () => Promise<{ getChangeAddress?: () => Promise<string>; getUsedAddresses?: () => Promise<string[]>; signData?: (addr: string, payload: string) => Promise<{ signature: string; key: string }> }> }> }).cardano;
+            const wallet = cardano?.lace ?? cardano?.nami ?? cardano?.eternl ?? cardano?.yoroi;
+            if (!wallet?.enable) {
+              throw new Error('Connect a Cardano wallet to sign this approval.');
+            }
+            const api = await wallet.enable();
+            const addr = (await api.getChangeAddress?.()) ?? (await api.getUsedAddresses?.())?.[0];
+            if (!addr || !api.signData) {
+              throw new Error('Wallet cannot sign approval data.');
+            }
+            const approvalSignature = await api.signData(addr, hex);
+            return request<UgcActionView>(
+              `/api/ugc/actions/${encodeURIComponent(action.id)}/${decision}`,
+              session.token,
+              'POST',
+              { approvalSignature },
+            );
+          })(),
           timeoutPromise,
         ]);
         if (!result.ok || result.body === null) {

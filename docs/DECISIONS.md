@@ -959,3 +959,36 @@ fixing agent did not commit anything; all changes are left for human review.
   creation, university/UGC status-change modals, note/reopen, enrollment UI
   calls) still need the same actionStatus wrapping; the literal proof-server-
   mid-action check remains blocked on a real proof server.
+
+## M117 - Real UGC multi-signature approvals
+
+- Verified Mesh APIs in installed types before use:
+  - `checkSignature(data, {key, signature}, address?)` and `signData(data, signer)` /
+    `resolvePaymentKeyHash(bech32)` from `@meshsdk/core` / `@meshsdk/core-cst`
+    (`node_modules/@meshsdk/core-cst/dist/index.d.ts`: `checkSignature` returns
+    `Promise<boolean>`, `signData` takes `(data, signer: {address, key})`, `resolvePaymentKeyHash` takes bech32).
+  - `MeshWallet` supports `new MeshWallet({networkId, key:{type:'mnemonic',words}})`,
+    `init()`, `getChangeAddress()`, `signData(payload, address?)` (used for real
+    ed25519 CIP-8 signatures in offline tests/dev vectors).
+  - Partial signing/witness merge APIs exist (`MeshWallet.signTx` partial, core-cst
+    `addVKeyWitnessSetToTransaction`), but live tx merge/submit is left behind a
+    tested seam because funded preprod multisig UTxO + deployed scripts are required.
+- Phase (a) approval: officer signs canonical message
+  `usafe:ugc-action:v1|<kind>|<sha256(canonicalPayloadJson)>|<expiresAt>` via
+  CIP-8 signData. Server verifies with `checkSignature` against the officer
+  staff address and checks `resolvePaymentKeyHash(address)` is in registered
+  officer key hashes (`deployments/preprod.json` ugcMultisig.keyHashes; dev/test
+  fallback derives allowed hashes from registered UGC officer staff addresses
+  when no deployment file exists). Rejects non-officer, invalid signature,
+  replay/duplicate (same officer), and expired actions.
+- Phase (b) transaction: after two distinct valid approvals, mock mode executes
+  the existing mock action (register/suspend/set_ceiling) so mock keeps working.
+  Real mode transitions to `awaiting_tx_signatures` and stores unsigned tx from
+  an injected builder; `submitUgcTxSignature` records officer witness sets and
+  only calls merge+submit after the required distinct approvals' witnesses exist
+  (tested with fake provider). No officer private keys stored.
+- HTTP surface kept (`/api/ugc/actions`, propose/approve/reject) with minimal
+  body extension (`approvalSignature`, optional `expiresAt`); web UGC approval
+  calls CIP-30 `signData` when a wallet is available.
+- UGC_ACTION_SECRET remains in config for compatibility but is no longer used by
+  the UGC approval verification path.

@@ -50,3 +50,11 @@ show submitted/confirmed/failed/timeout with retry. The literal "stop the proof
 server mid-action" done-when requires a running real Midnight proof server and a
 testnet proving flow; cannot be completed offline. Steps in
 `docs/HUMAN_TODO.md` (M116).
+
+## M117 — Real UGC multisig on-chain execution (blocked on a human)
+
+Server verifies real CIP-8 `signData` approvals (Mesh `checkSignature` +
+`resolvePaymentKeyHash`) and has a tested awaiting-tx-signatures/witness-merge
+seam. "Appears on both chains" is blocked on funded preprod wallet, deployed
+scripts, real officer CIP-30 wallets/keys matching `deployments/preprod.json`,
+and Midnight testnet. Steps in `docs/HUMAN_TODO.md` (M117).

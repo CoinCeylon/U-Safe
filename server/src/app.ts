@@ -138,6 +138,11 @@ const universityQuerySchema = z
 const ugcActionCreateSchema = z.object({
   kind: z.enum(UGC_ACTION_KINDS),
   payload: z.unknown(),
+  expiresAt: z.string().optional(),
+  approvalSignature: z.object({ signature: z.string().min(1), key: z.string().min(1) }),
+});
+const ugcApprovalSchema = z.object({
+  approvalSignature: z.object({ signature: z.string().min(1), key: z.string().min(1) }),
 });
 
 interface ComplaintViewer {
@@ -270,12 +275,6 @@ export const buildApp = async (
       mnemonic: config.SPONSOR_MNEMONIC,
     });
   }
-  // Mock-mode key for UGC approval HMACs. A configured UGC_ACTION_SECRET wins;
-  // otherwise the existing email-hash salt keeps local/demo installs working.
-  const ugcActionSecret =
-    config.UGC_ACTION_SECRET !== undefined && config.UGC_ACTION_SECRET !== ""
-      ? config.UGC_ACTION_SECRET
-      : config.EMAIL_HASH_SALT;
 
   await app.register(cors, {
     origin: config.WEB_ORIGIN,
@@ -1070,7 +1069,7 @@ export const buildApp = async (
   app.post(
     "/api/ugc/actions",
     { preHandler: requireUgcOfficer },
-    (request, reply) => {
+    async (request, reply) => {
       const staff = request.staff;
       if (staff === undefined || staff.university_id !== null) {
         reply.code(403);
@@ -1082,11 +1081,13 @@ export const buildApp = async (
         return { error: "invalid request" };
       }
       try {
-        const action = proposeUgcAction(db, {
+        const action = await proposeUgcAction(db, {
           kind: parsed.data.kind,
           payload: parsed.data.payload,
           officer: staff,
-          signatureSecret: ugcActionSecret,
+          approvalSignature: parsed.data.approvalSignature,
+          expiresAt: parsed.data.expiresAt,
+          executeOnThreshold: config.CHAIN_MODE === 'mock',
         });
         reply.code(201);
         return action;
@@ -1099,17 +1100,23 @@ export const buildApp = async (
   app.post<{ Params: { id: string } }>(
     "/api/ugc/actions/:id/approve",
     { preHandler: requireUgcOfficer },
-    (request, reply) => {
+    async (request, reply) => {
       const staff = request.staff;
       if (staff === undefined || staff.university_id !== null) {
         reply.code(403);
         return { error: "forbidden" };
       }
+      const parsed = ugcApprovalSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        reply.code(400);
+        return { error: "invalid request" };
+      }
       try {
-        return approveUgcAction(db, {
+        return await approveUgcAction(db, {
           actionId: request.params.id,
           officer: staff,
-          signatureSecret: ugcActionSecret,
+          approvalSignature: parsed.data.approvalSignature,
+          executeOnThreshold: config.CHAIN_MODE === 'mock',
         });
       } catch (error) {
         return ugcActionErrorReply(reply, error);
