@@ -16,24 +16,39 @@ const envSchema = z.object({
   // students. Optional so tests and local servers without a demo key set can
   // still start; community key delivery is disabled when it is empty.
   COMMUNITY_DELIVERY_SECRET: z.string().default(''),
+  // Mock-mode key for the UGC action approval HMAC (M074). It is optional so
+  // existing deployments keep working; the server falls back to
+  // EMAIL_HASH_SALT. Group 8 replaces the HMAC with a real wallet signature.
+  UGC_ACTION_SECRET: z.string().optional(),
   MAIL_MODE: z.enum(['dev', 'smtp']).default('dev'),
   SMTP_HOST: z.string().default(''),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_USER: z.string().default(''),
   SMTP_PASS: z.string().default(''),
   MAIL_FROM: z.string().default('noreply@usafe.local'),
+  // Midnight testnet relay (M109). Optional: without them the relay reports
+  // 503 and never logs bodies, IP addresses or identifiers.
+  MIDNIGHT_NODE_URL: z.string().optional(),
+  MIDNIGHT_INDEXER_URL: z.string().optional(),
+  PROOF_SERVER_URL: z.string().optional(),
+  MIDNIGHT_SPONSOR_SEED: z.string().optional(),
+  MIDNIGHT_CONTRACT_ADDRESS: z.string().optional(),
 });
 
 export type Config = z.infer<typeof envSchema>;
 
 export const loadConfig = (): Config => {
   const config = envSchema.parse(process.env);
-  if (
-    process.env.DATABASE_PATH === undefined &&
-    config.DB_PATH !== undefined &&
-    config.DB_PATH !== ''
-  ) {
-    return { ...config, DATABASE_PATH: config.DB_PATH };
+  // An empty environment value (for example `DB_PATH=` copied from
+  // .env.example) means "unset", not the current directory.
+  const configured = process.env.DATABASE_PATH?.trim();
+  const alias = process.env.DB_PATH?.trim();
+  if (configured === undefined || configured === '') {
+    return {
+      ...config,
+      DATABASE_PATH:
+        alias !== undefined && alias !== '' ? alias : './data/usafe.db',
+    };
   }
   return config;
 };

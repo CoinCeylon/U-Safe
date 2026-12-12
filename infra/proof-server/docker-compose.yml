@@ -1,0 +1,28 @@
+# U-Safe Midnight proof server (M096).
+#
+# Runs the official Midnight proof server image used by the Midnight JS SDK's
+# HTTP proof provider (`@midnightntwrk/midnight-js-http-client-proof-provider`).
+# The proof server generates ZK proofs for Compact circuit calls; the portals
+# never run it themselves — they send proving work to it via `PROOF_SERVER_URL`.
+#
+# Compose:
+#   npm run proof:up   # start the proof server in the background
+#   npm run proof:down # stop and remove it
+#
+# Health check (TCP port 6300): npm run proof:health
+services:
+  proof-server:
+    container_name: 'usafe-proof-server'
+    # Pinned to the official Midnight proof server image (see docs/DECISIONS.md).
+    image: 'midnightntwrk/proof-server:8.1.0'
+    command: ['midnight-proof-server', '-v']
+    ports:
+      - '127.0.0.1:6300:6300'
+    environment:
+      RUST_BACKTRACE: 'full'
+    healthcheck:
+      test: ['CMD-SHELL', 'echo > /dev/tcp/127.0.0.1/6300']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 5s

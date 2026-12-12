@@ -31,7 +31,9 @@ export class TicketService {
 
   issue(email: string, now: number = Date.now()): IssuedTicket | null {
     const row = this.db
-      .prepare('SELECT id, university_id FROM roster WHERE email_hash = ? AND enrolled_at IS NULL')
+      .prepare(
+        'SELECT id, university_id FROM roster WHERE email_hash = ? AND eligible = 1 AND enrolled_at IS NULL',
+      )
       .get(emailHash(this.salt, email)) as RosterRow | undefined;
     if (row === undefined) {
       return null;

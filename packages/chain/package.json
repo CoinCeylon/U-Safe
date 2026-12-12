@@ -9,9 +9,19 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "^0.22.0",
+    "@midnight-ntwrk/midnight-js-network-id": "^4.1.1",
+    "@midnightntwrk/compact-js": "^6.1.0",
+    "@midnightntwrk/midnight-js": "^6.0.0",
+    "@midnightntwrk/midnight-js-compact": "^6.0.0",
+    "@midnightntwrk/midnight-js-contracts": "^6.0.0",
+    "@midnightntwrk/midnight-js-http-client-proof-provider": "^6.0.0",
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "^6.0.0",
+    "@midnightntwrk/midnight-js-node-zk-config-provider": "^6.0.0",
     "@usafe/crypto": "0.0.0",
     "@usafe/shared": "0.0.0",
     "better-sqlite3": "^12.11.1"

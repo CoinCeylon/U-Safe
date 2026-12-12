@@ -15,6 +15,7 @@ export interface StaffInfo {
   id: number;
   role: string;
   universityId: string | null;
+  displayName: string | null;
   address: string;
 }
 
@@ -28,6 +29,7 @@ export interface DevAccount {
   role: string;
   universityId: string | null;
   universityName: string | null;
+  displayName: string | null;
   address: string;
 }
 
@@ -42,13 +44,15 @@ export interface LoginError {
   message: string;
 }
 
-const SESSION_KEY = 'usafe.university.session';
+export const UNIVERSITY_SESSION_KEY = 'usafe.university.session';
 
 const parseStaff = (raw: Record<string, unknown>): StaffInfo => ({
   id: Number(raw.id),
   role: String(raw.role),
   universityId:
     typeof raw.university_id === 'string' ? raw.university_id : null,
+  displayName:
+    typeof raw.display_name === 'string' ? raw.display_name : null,
   address: String(raw.address),
 });
 
@@ -76,9 +80,11 @@ const postJson = <T>(
     body: JSON.stringify(payload),
   });
 
-export const loadSession = (): StaffSession | null => {
+export const loadSession = (
+  storageKey = UNIVERSITY_SESSION_KEY,
+): StaffSession | null => {
   try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
+    const raw = sessionStorage.getItem(storageKey);
     if (raw === null) {
       return null;
     }
@@ -101,6 +107,10 @@ export const loadSession = (): StaffSession | null => {
           parsed.staff.universityId === undefined
             ? null
             : String(parsed.staff.universityId),
+        displayName:
+          typeof parsed.staff.displayName === 'string'
+            ? parsed.staff.displayName
+            : null,
         address: String(parsed.staff.address),
       },
     };
@@ -109,12 +119,15 @@ export const loadSession = (): StaffSession | null => {
   }
 };
 
-export const saveSession = (session: StaffSession): void => {
-  sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+export const saveSession = (
+  session: StaffSession,
+  storageKey = UNIVERSITY_SESSION_KEY,
+): void => {
+  sessionStorage.setItem(storageKey, JSON.stringify(session));
 };
 
-export const clearSession = (): void => {
-  sessionStorage.removeItem(SESSION_KEY);
+export const clearSession = (storageKey = UNIVERSITY_SESSION_KEY): void => {
+  sessionStorage.removeItem(storageKey);
 };
 
 export const fetchHealth = async (): Promise<HealthInfo | null> => {
@@ -149,6 +162,7 @@ const fetchStaffMe = async (token: string): Promise<StaffInfo | null> => {
 
 const startSession = async (
   token: string,
+  storageKey: string,
 ): Promise<{ session: StaffSession } | { error: LoginError }> => {
   const staff = await fetchStaffMe(token);
   if (staff === null) {
@@ -157,7 +171,7 @@ const startSession = async (
     };
   }
   const session = { token, staff };
-  saveSession(session);
+  saveSession(session, storageKey);
   return { session };
 };
 
@@ -167,6 +181,7 @@ const startSession = async (
  */
 export const loginWithWallet = async (
   walletId = 'lace',
+  storageKey = UNIVERSITY_SESSION_KEY,
 ): Promise<{ session: StaffSession } | { error: LoginError }> => {
   const installed = await getInstalledWallets();
   if (installed.length === 0) {
@@ -202,11 +217,11 @@ export const loginWithWallet = async (
         error: {
           kind: 'invalid',
           message:
-            'Sign-in failed. This wallet is not registered as university staff.',
+            'Sign-in failed. This wallet is not registered as staff.',
         },
       };
     }
-    return await startSession(body.token);
+    return await startSession(body.token, storageKey);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (message.includes('not registered')) {
@@ -224,6 +239,7 @@ export const loginWithWallet = async (
  */
 export const loginWithDevAccount = async (
   staffId: number,
+  storageKey = UNIVERSITY_SESSION_KEY,
 ): Promise<{ session: StaffSession } | { error: LoginError }> => {
   const { status, body } = await postJson<{ token: string }>(
     '/api/auth/dev-login',
@@ -237,9 +253,9 @@ export const loginWithDevAccount = async (
       },
     };
   }
-  return await startSession(body.token);
+  return await startSession(body.token, storageKey);
 };
 
 export const logout = (): void => {
-  clearSession();
+  clearSession(UNIVERSITY_SESSION_KEY);
 };

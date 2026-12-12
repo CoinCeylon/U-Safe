@@ -1,0 +1,58 @@
+// U-Safe Midnight authority contract (M100).
+//
+// Authority is checked with a secret key supplied as a witness (kept off-chain)
+// whose keccak256 hash must equal the expected authority public key. The
+// expected key is stored in ledger state and passed to the circuit; the secret
+// witness itself never touches the chain. A wrong secret key is rejected.
+//
+// These are pure authority-check circuits: they take the expected key as input
+// and return whether the witness authorises the action. The state-modifying
+// effects (writing the new key, registering a university, changing the ceiling,
+// suspending or reinstating) are applied by the caller on-chain once the
+// authority check passes. Compact v0.29 has no generic `State<T>` type (only
+// specific ledger types such as `Counter`), so the stored key is modelled as an
+// input parameter here; record this deviation in docs/DECISIONS.md.
+
+pragma language_version >= 0.20;
+
+import CompactStandardLibrary;
+
+// Returns true iff keccak256(secret) == expectedKey, i.e. the witness knows the
+// secret corresponding to the expected authority public key.
+export circuit checkAuthority(secret: Bytes<32>, expectedKey: Bytes<32>): Boolean {
+  return keccak256<Bytes<32>>(secret) == expectedKey;
+}
+
+// UGC authority: register a new university (sets registrar, investigator,
+// ceiling, epoch 1). Authorised iff keccak256(secret) == expectedKey (the UGC
+// authority key).
+export circuit registerUniversity(
+  secret: Bytes<32>,
+  expectedKey: Bytes<32>,
+): Boolean {
+  return keccak256<Bytes<32>>(secret) == expectedKey;
+}
+
+// UGC authority: change a university's enrollment ceiling.
+export circuit setCeiling(
+  secret: Bytes<32>,
+  expectedKey: Bytes<32>,
+): Boolean {
+  return keccak256<Bytes<32>>(secret) == expectedKey;
+}
+
+// UGC authority: suspend a university (no new enrollments or complaints).
+export circuit suspendUniversity(
+  secret: Bytes<32>,
+  expectedKey: Bytes<32>,
+): Boolean {
+  return keccak256<Bytes<32>>(secret) == expectedKey;
+}
+
+// UGC authority: reinstate a suspended university.
+export circuit reinstateUniversity(
+  secret: Bytes<32>,
+  expectedKey: Bytes<32>,
+): Boolean {
+  return keccak256<Bytes<32>>(secret) == expectedKey;
+}

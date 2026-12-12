@@ -281,7 +281,7 @@ export function renderFileComplaintForm(outlet: HTMLElement): void {
   form.append(staffRow);
 
   const accusedDetails = document.createElement('div');
-  accusedDetails.className = 'hidden flex-col gap-1 text-sm';
+  accusedDetails.className = 'flex flex-col gap-1 text-sm';
   const accusedLabel = document.createElement('label');
   accusedLabel.htmlFor = 'accused-details';
   accusedLabel.className = 'font-medium text-slate-700';
@@ -293,9 +293,6 @@ export function renderFileComplaintForm(outlet: HTMLElement): void {
     'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-primary';
   accusedInput.placeholder = 'Only include details you are comfortable sharing';
   accusedDetails.append(accusedLabel, accusedInput);
-  staffInvolvedInput.addEventListener('change', () => {
-    accusedDetails.classList.toggle('hidden', !staffInvolvedInput.checked);
-  });
   form.append(accusedDetails);
 
   // ---- Evidence picker (M058) ----
@@ -558,7 +555,7 @@ export function renderFileComplaintForm(outlet: HTMLElement): void {
       staffInvolved: staffInvolvedInput.checked,
       evidenceFiles: items.map((item) => item.file),
     };
-    if (staffInvolvedInput.checked && accusedInput.value.trim() !== '') {
+    if (accusedInput.value.trim() !== '') {
       input.accusedPersonDetails = accusedInput.value.trim();
     }
 
@@ -770,7 +767,7 @@ function renderSubmissionFlow(
         // button then resumes without re-uploading anything.
         const message = isOfflineError(error.stepCause)
           ? OFFLINE_MESSAGE
-          : `Step "${labelForStep(error.step)}" failed: ${error.message}`;
+          : `Step "${labelForStep(error.step)}" failed: ${error.message || 'Unknown error'}`;
         fail(message, error.step);
       } else if (error instanceof FilingLimitError) {
         status.className = 'text-sm text-warning';

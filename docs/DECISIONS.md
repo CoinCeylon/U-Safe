@@ -434,6 +434,9 @@ fixing agent did not commit anything; all changes are left for human review.
   current-month check). A proof context such as `file|1999-01|0` is rejected.
   This keeps the browser's period identical to the server's even on a local
   month boundary.
+- M069: registrar counts are served as aggregates only and refreshed by the
+  roster page every 2.5 seconds. This keeps individual enrollment state out of
+  the UI and API; M072 separately uses SSE for complaint notifications.
 - M050/M063: Mesh's `BrowserWallet.getInstalledWallets()` returns both the
   stable CIP-30 `id` and a display `name`; Lace's display name is `Lace`, so
   detection uses `id === 'lace'`. Mesh's `BrowserWallet.signData` signature is
@@ -484,23 +487,259 @@ fixing agent did not commit anything; all changes are left for human review.
 - Blob size: `MAX_BLOB_SIZE` is 26 MB, one megabyte above the 25 MB plaintext
   evidence limit, so encrypted framing/IV/tag overhead cannot reject a valid
   maximum-size file.
-- M081 uses `@meshsdk/core` 1.9.2 (declared `^1.9.1`, already used for CIP-8).
-  `BlockfrostProvider(projectId | baseUrl)` and `KoiosProvider('preprod', token?)`
-  are the real constructors. `KoiosProvider` in this version has `get()` but no
-  `fetchLatestBlock`, so the ping script calls `get('tip')` and maps
-  `hash`, `abs_slot`, `epoch_no` and `block_no`. Hosted blockfrost.io stopped
-  taking new sign-ups on 2026-12-01, so the default provider is public Koios
-  preprod when `BLOCKFROST_KEY` and `BLOCKFROST_URL` are empty.
-  `MeshWallet` with `networkId: 0` and `key: { type: 'mnemonic', words }` derives
-  CIP-1852 account 0 / address 0, which is the first Lace receive address.
-  The mnemonic is read from `server/.env` then the root `.env` and is never logged.
-- M082: Aiken toolchain installed via `aikup` `0.0.11` (`aiken v1.1.24+bacbeb3`),
-  project `usafe/aiken` initialized in `contracts/aiken` targeting `plutus = "v3"`,
-  with `aiken-lang/stdlib` pinned at `v4.0.0` in `contracts/aiken/aiken.toml`
-  and `contracts/aiken/aiken.lock`. Root script `npm run aiken:check` runs
-  `aiken check contracts/aiken`.
-- M084: `scripts/make-ugc-multisig.ts` uses Mesh `resolveNativeScriptHash` and
-  `serializeNativeScript(script, undefined, 0)` (preprod `networkId = 0`,
-  since `resolveNativeScriptAddress` is marked deprecated in `@meshsdk/core`)
-  to build the 2-of-3 `atLeast` native script and write `ugcMultisig` into
-  `deployments/preprod.json`.
+- M070: rollover CSVs are validated completely against the existing hash-only
+  roster before any epoch changes; one invalid row stops the operation so a
+  typo cannot silently exclude a continuing student. Re-enrollment reuses the
+  existing OTP flow and wallet-derived secret rather than linking a commitment
+  to a roster identity, preserving the no-identity-pairing rule.
+- M071: a semester is a UTC calendar half-year (January–June or July–December).
+  Re-issue stores the last timestamp on the hashed roster entry and refuses a
+  second request in that semester. It clears roster eligibility for enrollment
+  only; the previous anonymous leaf is not revoked or linked to the roster.
+- M072: the dashboard consumes the public type/id-only SSE stream, then reloads
+  its staff-scoped complaint list before showing an alert. EventSource handles
+  reconnects; each reconnect also reconciles a fresh snapshot to catch events
+  missed while offline. Sound is optional, session-scoped, and generated with
+  the browser Web Audio API.
+- M073: UGC officers share the existing passphrase-protected `.dev-keys/ugc.json`
+  backup in a separate `usafe-ugc` IndexedDB namespace. Each portal keeps its
+  own sessionStorage key; the UGC key is loaded in memory per tab and must be
+  unlocked again after refresh.
+- M074: mock-mode UGC approval signatures are HMAC-SHA256 values over
+  `ugc-action-v1|actionId|kind|payloadJson|officerId`, keyed with
+  `UGC_ACTION_SECRET` (falling back to `EMAIL_HASH_SALT` when unset). The server
+  creates them on approval; the client never sees the key. This is an
+  interactive stand-in, not a real signature, and M117 replaces it with CIP-30
+  `signData` verification against each officer's registered key hash.
+  Proposing records the proposer's signature as the first approval, so one
+  more distinct officer executes the action (the Human test 7 flow); no single
+  officer can ever execute one. The primary key on `(action_id, officer_id)`
+  makes a repeated approval a no-op. The threshold is
+  `UGC_ACTION_APPROVALS_REQUIRED` (default 2).
+- M074: `register_university` derives a URL-safe university id from the name and
+  appends `-2`, `-3`, … on collision. The approved registrar email stays in the
+  action's `payload_json` as the contact for the new university; it is not
+  paired with any student, commitment or complaint.
+- M075: rejecting a pending UGC action takes one officer and is final; the
+  action executes nothing and later approvals cannot revive it. Approving still
+  needs `UGC_ACTION_APPROVALS_REQUIRED` distinct officers. The rejecting
+  officer's id is kept in the action's `result_json`.
+- M075: suspension is enforced where new state is created:
+  `EnrollmentService.enroll` and `MockLedger.prepareEnrollment` refuse new
+  enrollments, and `MockLedger.fileComplaint` refuses new complaints. The public
+  university list still includes suspended universities with their status;
+  the student onboarding list keeps only active ones.
+- M075: the UGC portal adds `/universities` and `/actions`. They only need an
+  officer session, not the shared UGC decryption key; the key remains required
+  for reading complaint contents on the dashboard.
+- M076: the national summary lives behind a new UGC-only route
+  `GET /api/ugc/summary` backed by `MockLedger.getNationalSummary()` (route
+  guarded by the M074 `requireUgcOfficer` hook plus the null-university
+  check). Exact per-university rows (complaints, pending, finished, overdue,
+  supporters total) and exact national status counts are acceptable there
+  because UGC viewers already receive exact per-university totals and exact
+  global totals from `getStats` (M046); the category breakdown stays bucketed
+  through the same `protectBreakdown` helper. "Time to first action" is the
+  earliest `ml_history` row with actor `university` or `ugc` minus the
+  complaint's `created_at`, averaged over complaints that have one (filing
+  rows are actor `student` and deadline escalations are actor `system`, so
+  neither counts); `null` means no staff action has happened yet.
+- M076: the two charts are hand-written inline SVG built from pure geometry
+  functions in `apps/web/src/ugc/charts.ts` (no chart library). All label text
+  is XML-escaped, each rect carries an `aria-label`, and bar labels are
+  truncated for 375px screens. The UGC dashboard route `/` now shows the
+  summary without requiring the decryption key (aggregates only); the M060
+  shared complaint overview stays reachable at `/complaints` (key required)
+  until M077 replaces it with the full all-complaints list.
+- M077: the all-complaints list reuses the public `GET /api/complaints` with
+  the UGC officer token (no new server route): a null-university staff token
+  already resolves to the `ugc` viewer and receives every complaint
+  unredacted, and the public `GET /api/universities` supplies the university
+  names. Filtering, sorting, pinning and 25-row pagination run in the browser
+  (mirroring the M066 university dashboard) rather than extending
+  `ListComplaintsFilter`, because the UGC viewer already downloads the entire
+  national list. University names are never sent back to the server; the
+  client maps `universityId` to a name locally.
+- M077: pins are defined in `apps/web/src/ugc/complaintsView.ts` — a complaint
+  is pinned when it is escalated, urgent, or UGC-owned (staff-involved). Each
+  group is sorted by the chosen order and the pinned group is placed before
+  the rest, so pins stay at the top under every sort. The support column
+  shows a "Reached N" marker (SUPPORT_ALERT_THRESHOLD) purely as an
+  informational badge; M118 turns it into a real alert with an `alerted`
+  flag. The list needs no decryption key: rows carry only record fields,
+  never complaint text.
+- M078: the UGC reads complaint payloads through a new officer-only route
+  `GET /api/ugc/universities/:id/community-key` that serves the stored
+  `community_key_wrapped_for_ugc` base64 copy. The server can never unwrap
+  it; the browser unwraps with the shared UGC private key
+  (`apps/web/src/ugc/payloadOpen.ts`). UGC-owned complaints skip that route
+  entirely and recover the per-complaint AES key from the envelope's
+  `sealedKeyWrapped`. `openUgcComplaintPayload` returns the unwrapped
+  community key for normal complaints so the outcome message (sealed with
+  the community key, M068) reuses it; a UGC-only outcome that cannot be
+  opened falls back to the plain "Outcome recorded." note (M080 defines the
+  dual-sealed outcome).
+- M078: evidence per-file keys use `wrappedKeys.ugc`, which the manifest
+  always carries — including on staff-involved complaints where the
+  university copy is absent — so the UGC detail page reuses the M067
+  evidence helpers (`university/evidenceCrypto.ts`) unchanged, with the UGC
+  private key and the same "Integrity verified" tick. The escalation reason
+  is rendered from the record (deadline lapsed, pinned on the list); the
+  UGC notes section shows an empty state until the M079 flow records notes.
+  The M077 list rows now link to `#/complaints/:id`, and the detail route
+  requires the shared UGC key because it decrypts content.
+
+
+- M067: the university detail page reads the `SealedEnvelope` written by the
+  submission pipeline (hex IV and `kind`) through `openCommunityEnvelope`, not
+  the older base64-IV `parseSealedPayloadBlob` outcome helper. Evidence uses the
+  real manifest (`hash`, `wrappedKeys.university`, `size`) and the `USF1` frame;
+  the encrypted blob hash, decrypted size and GCM tags are checked before the
+  green integrity tick.
+- M057: the optional accused-person details field is shown on every complaint,
+  not only when the staff-involved box is ticked. The value is sealed in the
+  complaint payload and never appears on the ledger.
+- Tooling: root scripts that run `tsx` against SQLite (`seed:keys`, `demo:cli`,
+  `try:forge`, `try:duplicate`, `try:expire-grace`) switch to Node 20 with the
+  same nvm wrapper as `dev`, `test` and `check`. Empty `DATABASE_PATH`/`DB_PATH`
+  values are treated as unset, so `seed:keys` uses `server/data/usafe.db`.
+
+## Group 9: Midnight / Compact (M095 to M110)
+
+- **Compact compiler:** `@openzeppelin/compact-cli` ^0.3.1 (devDependency of
+  `contracts/compact`), which wraps the upstream `compactc` binary. The
+  `compactc` v0.37.0 binary (Compact language 0.29.0, Compact runtime 0.22.0,
+  Midnight ledger 9) is fetched at build time via the CLI's `fetch-compactc`
+  command into `contracts/compact/node_modules/@midnight-ntwrk/midnight-js-compact/managed/0.37.0/`
+  and exposed on PATH as `compact` for `npm run compact:build`.
+- **Invocation deviation:** the current `compactc` is invoked as
+  `compact <source-pathname> <target-directory-pathname>` (no `compile`
+  subcommand), contrary to some older public examples that use `compact compile`.
+- **Compact runtime:** `@midnight-ntwrk/compact-runtime` ^0.22.0. Its v0.22.0
+  API is lower-level than the published Compact examples (which target a newer
+  runtime): there is no high-level `Contract` class in the runtime itself; the
+  `Contract` class, `ledger()`, `ImpureCircuits`, etc. are generated by the
+  compiler into `managed/<contract>/contract/index.js`. `createCircuitContext`
+  takes an object argument `{ circuitId, contractAddress,
+  coinPublicKeyOrZswapState, contractState, privateState, ... }`.
+- **Midnight JS SDK (v6.0.0, hoisted to root node_modules):**
+  `@midnightntwrk/midnight-js`, `-contracts`, `-compact`,
+  `-indexer-public-data-provider`, `-http-client-proof-provider`,
+  `-node-zk-config-provider`; `@midnight-ntwrk/midnight-js-network-id`;
+  `@midnightntwrk/compact-js` (local execution / test harness).
+- **Compact source:** `.compact` files under `contracts/compact/src/`
+  (e.g. `counter.compact`); `npm run compact:build` compiles
+  `contracts/compact/src/counter.compact` into
+  `packages/chain/src/midnight/managed/counter/`. Generated `managed/`
+  directories are git-ignored build output.
+- **Contract language:** uses `pragma language_version >= 0.20;`,
+  `import CompactStandardLibrary;`, `export ledger <name>: Counter;` and
+  `export circuit <name>(): [] { ... }` (Compact language 0.29.0).
+
+- **M098 hash compatibility:** Compact's `sha256` is not exported as a callable
+  function by `@midnight-ntwrk/compact-runtime` v0.22.0, so commitments and
+  nullifiers use `keccak256` instead (exported by both the Compact language and
+  the v0.22.0 runtime, 32-byte digest). `MidnightHashAdapter` in
+  `packages/crypto/src/midnightHash.ts` implements `HashAdapter` over
+  `keccak256(new CompactTypeBytes(len), data)` with the same 8-byte big-endian
+  length-prefix layout as `Sha256Adapter`. A `keccak256M098` Compact circuit
+  (`contracts/compact/src/hash-test.compact`) hashes fixed vectors, and a
+  vitest test asserts the adapter and circuit digests match.
+
+- **M099 witness abstraction:** `buildWitness(universityId, commitment)` was
+  added to `LedgerAdapter` (`packages/chain/src/ledger.ts`) and to the server's
+  `ComplaintLedger` (`server/src/services/ledger.ts`), implemented by
+  `MockLedger` (path in the university's current tree) and exposed through a
+  new `GET /api/universities/:id/witness?commitment=` route. The student
+  portal's `refreshCredential` now fetches this witness instead of downloading
+  all leaves and building the path locally, so the leaf index is never sent as
+  a separate proof field. `computeCredential` is retained (and unit-tested) as
+  the pure local path-building helper.
+
+- **M100 authority circuits:** `contracts/compact/src/authority.compact`
+  implements pure authority-check circuits
+  (`checkAuthority`, `registerUniversity`, `setCeiling`, `suspendUniversity`,
+  `reinstateUniversity`) where each returns
+  `keccak256(secret witness) == expectedKey`, so a wrong secret key is
+  rejected. Compact v0.29 has no generic `State<T>` ledger type (only specific
+  types such as `Counter`), so the expected authority key is modelled as a
+  circuit input parameter rather than read from on-chain state; the
+  state-modifying effects are applied by the caller once the check passes.
+  Circuits are directly callable through the generated `pureCircuits` bindings
+  and tested with a simulator test in
+  `packages/chain/src/midnight/authority.test.ts`.
+
+- **M101 enrollment circuit:** `contracts/compact/src/enrollment.compact`
+  implements `canEnrollStudent` (registrar authority + active + `memberCount <
+  ceiling` + no duplicate leaf) and `epochValidUntil(now)=now+1209600`.
+  Tests cover the ceiling, a suspended university, a duplicate leaf, a wrong
+  registrar key and the grace deadline. `++` byte concatenation and top-level
+  `const` are not supported in Compact v0.29, so `enrollmentLeaf` /
+  `startEpoch` state effects are applied by the caller.
+
+- **M102 file-complaint circuit:** `contracts/compact/src/file-complaint.compact`
+  implements `canFileComplaint(membershipValid, epochCurrent, epochWithinGrace,
+  nullifierUnused)` and `normalDeadline`/`urgentDeadline` (now + 7 days / 24 h).
+  Tests cover a reused nullifier, an unknown root, an expired epoch and a valid
+  filing. The private witnesses (secret, Merkle path, leaf index) are verified
+  off-circuit and only the combined result plus public record fields reach the
+  ledger; the caller applies the state change.
+
+- **M103 support circuit:** `contracts/compact/src/support.compact` implements
+  `canSupportComplaint(membershipValid, nullifierUnused, universityMatches)`.
+  Tests cover a valid support, a second support with the same secret (reused
+  nullifier) and a supporter from another university. The caller increments
+  `supportCount` atomically once the check passes.
+
+- **M104 status circuit:** `contracts/compact/src/status.compact` implements
+  `canUpdateStatus(currentStatus, newStatus, hasOutcome, authorityOk)`
+  (forward-only `newStatus == currentStatus + 1`, finished needs an outcome,
+  owner authority) and `nextHistoryIndex` (append-only status-change counter).
+  Tests cover skipping a state, moving backwards, finishing without an outcome
+  and the wrong authority. Statuses are `Uint<8>` (0/1/2).
+
+- **M105 escalation/reopen circuits:** `contracts/compact/src/escalation.compact`
+  implements `canMarkEscalated(isNotStarted, now, deadline, alreadyEscalated)`
+  (anyone may escalate after the deadline, once) and
+  `canReopen(authorityOk, isFinished, alreadyReopened)` (UGC authority only).
+  Tests cover escalating before/after the deadline, escalating twice, and the
+  reopen authority.
+
+- **M106 contract test suite:** the `packages/chain/src/midnight/*.test.ts`
+  files provide 40 simulator tests across every circuit (counter, hash,
+  authority, enrollment, file-complaint, support, status, escalation) plus a
+  full lifecycle test (`lifecycle.test.ts`: register, enroll five, file, support
+  four times, pending, finished, reopen). `npm run test:compact`
+  (`vitest run packages/chain/src/midnight`) is invoked by `npm run check`.
+
+- **M108 shared contract suite + MidnightLedger:** the generic
+  `packages/chain/src/__contract__/ledger.contract.test.ts` suite exercises
+  enroll / leaves / roots / witness / duplicate rejection / empty stats against
+  any `LedgerAdapter`. It runs against `MockLedger` (via `mockContext.ts`) in
+  every `npm run check`, and against `MidnightLedger` only when
+  `RUN_CHAIN_TESTS=1`. `packages/chain/src/midnight/ledger.ts` provides the
+  `MidnightLedger` adapter (satisfies the full `LedgerAdapter` interface; live
+  indexer reads and circuit writes are reported as not wired until the funded
+  testnet environment is configured — the same blocker as M107).
+
+- **M109 relay submission:** `server/src/services/relay.ts` +
+  `POST /api/relay/submit` accept a student-proven transaction and submit it
+  fee-balanced with the sponsor wallet, returning a transaction hash. The
+  student wallet never pays or signs. The relay validates input, reports 503
+  when the sponsor/testnet is not configured, and never logs the body, IP
+  address or identifiers (the privacy lint enforces this). Third-party fee
+  balancing is the intended path; if the Midnight SDK cannot balance a
+  student-proven transaction on behalf of another wallet, the fallback is to
+  fund a fresh throwaway wallet per action from the sponsor so wallet addresses
+  cannot be linked across actions. Live on-chain verification is blocked on the
+  funded testnet setup (docs/BLOCKERS.md).
+
+- **M110 indexer events to SSE:** `server/src/services/indexerEvents.ts`
+  translates indexer state changes into the shared id/type-only SSE events
+  (`complaint.created`, `complaint.supported`, `complaint.status`,
+  `complaint.escalated`), coalesces bursts of duplicate changes within a
+  debounce window, and wires a subscription to the bridge via
+  `startIndexerEventBridge`. Translation and debouncing are unit-tested without
+  a chain. The live indexer subscription (WebSocket/HTTP via the Midnight SDK)
+  and the "complaint appears in all portals within 10 seconds" check need the
+  funded testnet environment (docs/BLOCKERS.md).

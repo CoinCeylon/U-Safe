@@ -1,6 +1,8 @@
 import type {
   EnrollCommitmentInput,
   EnrollCommitmentResult,
+  BuildWitnessInput,
+  BuildWitnessResult,
   FileComplaintInput,
   FileComplaintResult,
   GetComplaintInput,
@@ -13,11 +15,16 @@ import type {
   GetRootsResult,
   GetStatsInput,
   GetStatsResult,
+  GetNationalSummaryResult,
   ListComplaintsFilter,
   ListComplaintsResult,
   MarkEscalatedInput,
   MarkEscalatedResult,
   MembershipProof,
+  AddComplaintNoteInput,
+  AddComplaintNoteResult,
+  ListComplaintNotesInput,
+  ListComplaintNotesResult,
   ReopenComplaintInput,
   ReopenComplaintResult,
   SupportComplaintInput,
@@ -51,6 +58,12 @@ export class LedgerAuthorizationError extends Error {
  */
 export interface LedgerAdapter {
   /**
+   * Starts a fresh enrollment tree for the next academic year. Roots from the
+   * previous epoch remain valid for the configured grace period.
+   */
+  startNewEpoch(universityId: string): Promise<{ epoch: number; root: string }>;
+
+  /**
    * Registers a student's commitment in the university's enrolled-student Merkle tree.
    *
    * Who may call: the enrollment endpoint (and, on testnet, the registrar authority).
@@ -60,6 +73,17 @@ export interface LedgerAdapter {
   enrollCommitment(
     input: EnrollCommitmentInput,
   ): Promise<EnrollCommitmentResult>;
+
+  /**
+   * Returns the Merkle membership witness for a student's commitment in the
+   * given university's current enrolled-student tree.
+   *
+   * Who may call: the student portal (via the /universities/:id/witness route)
+   * so it can build membership proofs without downloading the full leaf list.
+   * Reveals: `universityId` and the commitment (both already public); the path
+   * and root let the caller prove membership. No identity or email is revealed.
+   */
+  buildWitness(input: BuildWitnessInput): Promise<BuildWitnessResult>;
 
   /**
    * Returns the public list of commitments for a university, used by students to
@@ -131,6 +155,25 @@ export interface LedgerAdapter {
   reopenComplaint(input: ReopenComplaintInput): Promise<ReopenComplaintResult>;
 
   /**
+   * Records a UGC note as a sealed blob locator.
+   *
+   * Who may call: UGC staff only (the server route enforces this).
+   * Reveals: nothing about any student, and not the note text. The locator is
+   * the hash of a blob the portal already sealed with the university community
+   * key. Outcome locators already stored in `ml_notes` are not notes.
+   */
+  addNote(input: AddComplaintNoteInput): Promise<AddComplaintNoteResult>;
+
+  /**
+   * Lists UGC note locators for a complaint.
+   *
+   * Who may call: the same role rules as `getComplaint`.
+   * Reveals: blob hashes and timestamps only. The outcome blob, if one was
+   * also written into `ml_notes`, is omitted.
+   */
+  listNotes(input: ListComplaintNotesInput): Promise<ListComplaintNotesResult>;
+
+  /**
    * Lists complaints with role-aware filtering.
    *
    * Who may call: students (by university id only, no login), university staff (their
@@ -144,8 +187,9 @@ export interface LedgerAdapter {
    * Returns a single complaint by id, role-filtered.
    *
    * Who may call: the same role rules as `listComplaints`.
-   * Reveals: the complaint record (without evidence locators for students; redacted for
-   * staff-involved records under the university role).
+   * Reveals: the complaint record with the payload locator (a blob hash; the
+   * payload itself is sealed and needs the community key), without evidence
+   * locators; redacted for staff-involved records under the university role.
    */
   getComplaint(input: GetComplaintInput): Promise<GetComplaintResult>;
 
@@ -166,6 +210,18 @@ export interface LedgerAdapter {
    * staff-involved counts. Small-group protection is applied to breakdowns.
    */
   getStats(input: GetStatsInput): Promise<GetStatsResult>;
+
+  /**
+   * Returns the national summary for the UGC dashboard.
+   *
+   * Who may call: UGC staff only (the server route enforces this).
+   * Reveals: aggregate figures — total complaints, active universities, exact
+   * status counts, average time to first action, overdue and staff-involved
+   * counts, and one summary row per university (complaints, pending, finished,
+   * overdue, supporters total). Category breakdowns keep the M046 small-group
+   * rule. Nothing about any student is revealed.
+   */
+  getNationalSummary(): Promise<GetNationalSummaryResult>;
 }
 
 export type { MembershipProof };

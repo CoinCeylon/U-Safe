@@ -1,0 +1,22 @@
+// U-Safe hello-world Compact contract (M097).
+//
+// A single public counter held in ledger state with one `increment` circuit
+// that adds one to it. Compiled with `compact` (Compact toolchain 0.37.0,
+// Compact language 0.29.0) into `managed/counter/`.
+//
+// Note: Midnight's Compact toolchain moves quickly. This file targets language
+// version 0.20+ and the `Counter` ledger type from CompactStandardLibrary; the
+// exact runtime API used by the generated bindings is pinned in
+// docs/DECISIONS.md.
+
+pragma language_version >= 0.20;
+
+import CompactStandardLibrary;
+
+// public state
+export ledger round: Counter;
+
+// transition function changing public state
+export circuit increment(): [] {
+  round.increment(1);
+}

@@ -1,0 +1,26 @@
+// U-Safe Midnight support circuit (M103).
+//
+// `canSupportComplaint` models the checks a support proof must satisfy:
+//   - membershipValid: the Merkle path proves the supporter is an enrolled
+//     student (same proof shape as filing)
+//   - nullifierUnused: the support nullifier (derived from the secret and the
+//     complaint id) has not been used before, so one secret cannot support a
+//     complaint twice
+//   - universityMatches: the supporter's university equals the complaint's
+//     university
+// It returns true only when every check passes. The caller increments
+// supportCount atomically once the check passes (Compact v0.29 has no
+// in-circuit counter-map increment that also enforces these predicates; the
+// increment is applied by the caller — recorded in docs/DECISIONS.md).
+
+pragma language_version >= 0.20;
+
+import CompactStandardLibrary;
+
+export circuit canSupportComplaint(
+  membershipValid: Boolean,
+  nullifierUnused: Boolean,
+  universityMatches: Boolean,
+): Boolean {
+  return membershipValid && nullifierUnused && universityMatches;
+}

@@ -1,18 +1,16 @@
 # U-Safe Blockers
 
-## M081 — Cardano preprod sponsor wallet (blocked on a human)
+## M107 — Midnight testnet deployment (blocked on a human)
 
-`scripts/cardano-ping.ts` (`npm run cardano:ping`) is implemented and connects to
-Cardano preprod via public Koios (or Blockfrost when configured), printing the
-latest block. Printing the sponsor address and a positive balance is blocked
-until a human creates a Cardano preprod Lace sponsor wallet, funds it with at
-least 10,000 test ADA from the preprod faucet, and adds `SPONSOR_MNEMONIC` to
-the git-ignored `server/.env` file. Exact steps are in `docs/HUMAN_TODO.md`
-(M081).
+`scripts/deploy-midnight.ts` (`npm run deploy:midnight`) is written and safe to
+re-run, but the actual deployment, registration of seeded universities/UGC
+authority, and the "indexer shows the contract" acceptance check need a funded
+Midnight testnet sponsor wallet, a reachable node/indexer, and a running proof
+server. Exact steps are in `docs/HUMAN_TODO.md` (Midnight deployment). The
+script reports the missing variables and exits cleanly until they are set.
 
-## M084 — UGC officer key hashes (blocked on a human)
+## M109 / M110 — Browser proving relay and indexer-to-SSE (blocked on a human)
 
-`scripts/make-ugc-multisig.ts` (`npm run cardano:multisig`) is implemented and
-tested, but generating the real `deployments/preprod.json` `ugcMultisig` entry
-is blocked until a human provides three preprod payment key hashes in
-`deployments/ugc-officers.json` (steps in `docs/HUMAN_TODO.md` M084).
+These need the same funded testnet environment plus the proof server. Their
+code is present; live on-chain verification is gated behind the human setup in
+`docs/HUMAN_TODO.md` and `RUN_CHAIN_TESTS=1`.

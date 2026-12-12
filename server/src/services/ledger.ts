@@ -12,9 +12,16 @@ import type {
   GetRootsResult,
   GetStatsInput,
   GetStatsResult,
+  GetNationalSummaryResult,
   ListComplaintsFilter,
   ListComplaintsResult,
   MembershipProof,
+  AddComplaintNoteInput,
+  AddComplaintNoteResult,
+  ListComplaintNotesInput,
+  ListComplaintNotesResult,
+  BuildWitnessInput,
+  BuildWitnessResult,
   ReopenComplaintInput,
   ReopenComplaintResult,
   SupportComplaintInput,
@@ -51,6 +58,7 @@ export interface EnrollmentLedger {
 }
 
 export interface ComplaintLedger {
+  startNewEpoch?(universityId: string): Promise<{ epoch: number; root: string }>;
   verifyMembershipMock(proof: MembershipProof): Promise<boolean>;
   fileComplaint(input: FileComplaintInput): Promise<FileComplaintResult>;
   supportComplaint(
@@ -58,12 +66,16 @@ export interface ComplaintLedger {
   ): Promise<SupportComplaintResult>;
   updateStatus(input: UpdateStatusInput): Promise<UpdateStatusResult>;
   reopenComplaint(input: ReopenComplaintInput): Promise<ReopenComplaintResult>;
+  addNote(input: AddComplaintNoteInput): Promise<AddComplaintNoteResult>;
+  listNotes(input: ListComplaintNotesInput): Promise<ListComplaintNotesResult>;
   listComplaints(filter: ListComplaintsFilter): Promise<ListComplaintsResult>;
   getComplaint(input: GetComplaintInput): Promise<GetComplaintResult>;
   getHistory(input: GetHistoryInput): Promise<GetHistoryResult>;
   getStats(input: GetStatsInput): Promise<GetStatsResult>;
+  getNationalSummary(): Promise<GetNationalSummaryResult>;
   getLeaves(input: GetLeavesInput): Promise<GetLeavesResult>;
   getRoots(input: GetRootsInput): Promise<GetRootsResult>;
+  buildWitness(input: BuildWitnessInput): Promise<BuildWitnessResult>;
 }
 
 const DOMAIN_TAG_MERKLE_INNER = 'merkle-inner';

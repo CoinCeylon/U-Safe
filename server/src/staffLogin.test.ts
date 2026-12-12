@@ -131,6 +131,53 @@ describe('M063 dev login routes', () => {
     expect(staff.university_id).toBe('uni-1');
   });
 
+  it('lists and authenticates named UGC officers', async () => {
+    process.env.DEV_LOGIN = 'true';
+    const ugcId = Number(
+      db
+        .prepare(
+          `INSERT INTO staff
+             (university_id, role, address, public_key_jwk, display_name)
+           VALUES (NULL, 'ugc_officer', 'dev-ugc-officer-1', NULL, 'Demo UGC Officer 1')`,
+        )
+        .run().lastInsertRowid,
+    );
+    app = await buildApp(config, db);
+
+    const accounts = await app.inject({
+      method: 'GET',
+      url: '/api/auth/dev-accounts',
+    });
+    expect(accounts.statusCode).toBe(200);
+    expect(
+      accounts.json<{
+        accounts: Array<{ id: number; role: string; displayName: string | null }>;
+      }>().accounts,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: ugcId,
+          role: 'ugc_officer',
+          displayName: 'Demo UGC Officer 1',
+        }),
+      ]),
+    );
+
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/auth/dev-login',
+      payload: { staffId: ugcId },
+    });
+    const token = login.json<{ token: string }>().token;
+    const me = await app.inject({
+      method: 'GET',
+      url: '/api/staff/me',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(me.json<{ staff: { role: string; display_name: string } }>().staff)
+      .toMatchObject({ role: 'ugc_officer', display_name: 'Demo UGC Officer 1' });
+  });
+
   it('rejects an unknown staffId', async () => {
     process.env.DEV_LOGIN = 'true';
     app = await buildApp(config, db);
