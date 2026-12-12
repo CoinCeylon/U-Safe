@@ -904,3 +904,138 @@ fixing agent did not commit anything; all changes are left for human review.
   `SponsorService.getConfirmations()` (best-effort provider `fetchTxInfo`,
   falls back to 0). Live anchor confirmation still requires funded preprod
   sponsor and a provider that reports tx confirmations.
+
+## M114 - Cardano deadline anchoring hooks
+
+- Reused existing `@usafe/chain/cardano` M091 builders confirmed in source:
+  `lockDeadline`, `markOverdue`, `closeDeadline` (`packages/chain/src/cardano/tx.deadline.ts`)
+  and `buildScripts`/`readUgcMultisigHash` (`packages/chain/src/cardano/blueprint.ts`).
+  No new Mesh/Midnight API names were invented.
+- Migration `015_anchor_deadline_kinds.sql` rebuilds `anchors` to extend the
+  `kind` CHECK to `deadline_lock|deadline_overdue|deadline_close` (SQLite cannot
+  alter CHECK) while copying all existing rows and preserving the unique
+  `(kind, ref_hash)` index.
+- Added `deadline_utxos` table keyed by complaint reference hash (64-hex
+  filing anchor ref) with `deadline_ms`, `closer_key_hash` (56-hex), `tx_hash`,
+  `output_index`, `state`, timestamps. Values are hashes/public key hash/public
+  timing only; no plaintext, no emails, no complaint ids.
+- Hooks enqueue only (`createAnchorHooks`), wrapped in try/catch with no
+  identifiers logged; queue/DB failures never fail student actions.
+  `ANCHOR_HOOKS=0` disables hook enqueueing (empty in `.env.example`).
+- `onComplaintFiled` enqueues `filing` + `deadline_lock` and upserts pending
+  deadline UTxO metadata when `deadlineAt` and closer key hash are available.
+  `onStatusChanged` enqueues one status anchor per change. `onEscalated`
+  enqueues `deadline_overdue` with `next_attempt_at` at the deadline instant.
+  `onFinished` enqueues `deadline_close`.
+- Escalation hook is wired in `services/escalation.ts` via an optional callback
+  passed from `index.ts` (mock escalation path); finish hook is called from the
+  status route in `app.ts`. Filing hook now reads `deadline_at` from the mock
+  complaint row so the deadline datum is available.
+- Anchor worker enforces one in-flight transaction at a time (confirms submitted
+  first; skips new submission while any anchor is `submitted`) to avoid UTxO
+  selection races. It supports build results with `outputIndex` and optional
+  `onSubmitted`/`onFailed` bookkeeping for `deadline_utxos` state.
+- Live Cardano deadline tx build in `index.ts` is best-effort/wired for real
+  deployment (loads scripts from `deployments/preprod.json` + blueprint and uses
+  M091 builders). It remains blocked for live explorer confirmation until a
+  funded sponsor wallet and finished `deploy:cardano` provide real script/UTxO
+  context.
+
+## M116 - Pending/failure states for write actions
+
+- Added `WRITE_TIMEOUT_SECONDS` (default 180, env-overridable) to
+  `packages/shared/src/constants.ts`; `apps/web/src/ui/actionStatus.ts` uses it
+  as the default timeout.
+- Wired `createActionStatus` into student support (`student/detail.ts`),
+  student filing flow (`student/file-complaint.ts`), and UGC approval decisions
+  (`ugc/actions.ts`) to show Submitted / Confirmed / Failed / Timeout with Retry.
+- Support retry reuses the same prepared proof object (same derived nullifier);
+  `DuplicateSupportError` / reused-nullifier-after-success is rendered as
+  Confirmed (not an error). Filing retry reuses the same `SubmissionPipeline`
+  instance (cached encrypted blobs/uploads/payload and same slot/nullifier
+  derivation path); pipeline already detects a lost-success by payload hash.
+- Student actions remain login-free; no nullifier/commitment is logged or shown.
+- Remaining portal write actions (roster import/rollover/reissue, community key
+  creation, university/UGC status-change modals, note/reopen, enrollment UI
+  calls) still need the same actionStatus wrapping; the literal proof-server-
+  mid-action check remains blocked on a real proof server.
+
+## M117 - Real UGC multi-signature approvals
+
+- Verified Mesh APIs in installed types before use:
+  - `checkSignature(data, {key, signature}, address?)` and `signData(data, signer)` /
+    `resolvePaymentKeyHash(bech32)` from `@meshsdk/core` / `@meshsdk/core-cst`
+    (`node_modules/@meshsdk/core-cst/dist/index.d.ts`: `checkSignature` returns
+    `Promise<boolean>`, `signData` takes `(data, signer: {address, key})`, `resolvePaymentKeyHash` takes bech32).
+  - `MeshWallet` supports `new MeshWallet({networkId, key:{type:'mnemonic',words}})`,
+    `init()`, `getChangeAddress()`, `signData(payload, address?)` (used for real
+    ed25519 CIP-8 signatures in offline tests/dev vectors).
+  - Partial signing/witness merge APIs exist (`MeshWallet.signTx` partial, core-cst
+    `addVKeyWitnessSetToTransaction`), but live tx merge/submit is left behind a
+    tested seam because funded preprod multisig UTxO + deployed scripts are required.
+- Phase (a) approval: officer signs canonical message
+  `usafe:ugc-action:v1|<kind>|<sha256(canonicalPayloadJson)>|<expiresAt>` via
+  CIP-8 signData. Server verifies with `checkSignature` against the officer
+  staff address and checks `resolvePaymentKeyHash(address)` is in registered
+  officer key hashes (`deployments/preprod.json` ugcMultisig.keyHashes; dev/test
+  fallback derives allowed hashes from registered UGC officer staff addresses
+  when no deployment file exists). Rejects non-officer, invalid signature,
+  replay/duplicate (same officer), and expired actions.
+- Phase (b) transaction: after two distinct valid approvals, mock mode executes
+  the existing mock action (register/suspend/set_ceiling) so mock keeps working.
+  Real mode transitions to `awaiting_tx_signatures` and stores unsigned tx from
+  an injected builder; `submitUgcTxSignature` records officer witness sets and
+  only calls merge+submit after the required distinct approvals' witnesses exist
+  (tested with fake provider). No officer private keys stored.
+- HTTP surface kept (`/api/ugc/actions`, propose/approve/reject) with minimal
+  body extension (`approvalSignature`, optional `expiresAt`); web UGC approval
+  calls CIP-30 `signData` when a wallet is available.
+- UGC_ACTION_SECRET remains in config for compatibility but is no longer used by
+  the UGC approval verification path.
+
+## TOOLING - cardano:smoke (Human test 8)
+
+- Verified Mesh/script APIs from existing code and installed types before use:
+  `MeshWallet` (`getUsedAddress().toBech32()`, `signTx(tx, true)`, `submitTx`),
+  `resolvePaymentKeyHash` (`@meshsdk/core`), and M091 builders
+  `lockDeadline`/`markOverdue`/`closeDeadline`/`mintCertificate` plus
+  `buildScripts` (`@usafe/chain/cardano`). No new Mesh/Midnight API names invented.
+- Smoke script (`scripts/cardano-smoke.ts`, `npm run cardano:smoke`) refuses
+  unless `CARDANO_NETWORK=preprod` and `deployments/preprod.json` exists. It
+  uses sponsor + `.dev-keys/ugc-officers.json` wallets (local signing only) and
+  prints only addresses/hashes/tx ids/PASS/FAIL (no mnemonics/keys/signatures/tokens).
+
+## M117-fix - Web build Wasm handling + lazy Midnight load
+
+- Added web dev deps (verified in `apps/web/package.json`): `vite-plugin-wasm@^3.6.0`, `vite-plugin-top-level-await@^1.6.0`.
+- `apps/web/vite.config.ts`: added `vite-plugin-wasm` to plugins (handles `.wasm` ESM integration for `@midnight-ntwrk/onchain-runtime-v4` pulled by compact-runtime). Did NOT keep `vite-plugin-top-level-await` in the final config because it failed production build with `@swc/core` `printSync` "missing field `type"`; instead set `build.target = 'es2022'` (supported by the app's Vite/ Rollup target) so top-level await emitted by wasm deps is valid.
+- Moved Midnight/WASM-backed exports (`MidnightHashAdapter`, `generateAuthoritySecret`, `authorityPublicKey`, `toHex`, `fromHex`) out of `@usafe/crypto` main entry into new subpath `@usafe/crypto/midnight` (`packages/crypto/src/midnight.ts`, package export `./midnight`). This prevents mock-mode web bundles from eagerly importing compact-runtime WASM.
+- Web loads midnight only via dynamic `import('@usafe/crypto/midnight')`: student `ensureProofMode()` when `/api/health` reports `testnet`; university/UGC authority-key generate/load only when the staff member uses the "Link my authority key" step. Mock mode never loads it.
+
+## PROGRESS tidy (M1-M117 status honesty)
+
+- `docs/PROGRESS.md` rewritten to one line per milestone (`Mxxx | status | sentence`) in numeric/grouped order; full pre-tidy history kept verbatim in `docs/PROGRESS_ARCHIVE.md` (owner-authorised full rewrite of PROGRESS.md only).
+- Status normalization: `fixed`/`tested` -> `done`; last status wins per milestone; if a milestone had multiple lines the sentence is the original `done` line (or first line if none) and `(later corrections: see docs/PROGRESS_ARCHIVE.md)` is appended.
+- Status meaning (documented in file header): `done` = Done-when met; `blocked` = code and offline tests complete, only a human-supplied live step missing; `partial` = something missing that is not only a human-supplied step.
+- Overrides applied for honesty: M095, M108, M109, M110 -> `blocked` (live testnet/indexer/relay/contract verification still human-blocked). M020/M050/M062 kept `partial`; M081/M084/M091/M092/M093/M094/M107/M114/M116/M117 kept as-is.
+- `TOOLING` entries collapsed by the same one-per-id rule (archive retains both original lines).
+
+## M116 - remaining write-action wrappers
+
+- Wrapped remaining named web write actions with the existing `createActionStatus` pattern (submitted/confirmed/failed/timeout + Retry): university status/outcome, roster import/rollover/reissue, university key registration + authority-key registration; UGC status/outcome, reopen, internal note (sealed once, same blob/hash reused on retry), register-university proposal. Student filing/support and UGC approval were already wrapped.
+- Retry keeps the already-prepared payload (same sealed outcome/note blob hash/text, same request body/file text/email). No nullifier/commitment is logged or shown.
+- Added a guard test (`apps/web/src/ui/actionStatus.guard.test.ts`) that fails if a new POST/PUT/PATCH/DELETE web call is added outside the allowlisted/wrapped set.
+- "Stop the proof server mid-action" remains blocked (needs real proof server); timeout/failure+retry covered by fake-clock/offline tests.
+
+## M117 wiring - tx co-signing and submit (web/server)
+
+- Confirmed Mesh APIs (node_modules): `MeshWallet.signTx(unsignedTx, partialSign?, returnFullTx?)` and `signTxWitnesses(tx, keyHashes?)` in `@meshsdk/wallet` types; `addVKeyWitnessSetToTransaction(txHex, vkeyWitnessSet)` in `@meshsdk/core-cst` (export confirmed). Web uses CIP-30 `signTx(tx, true)` for partial witness; dev fallback uses `MeshWallet` (real ed25519) from a locally provided mnemonic (never sent to server).
+- Server stores only unsigned tx hex/hash and witness sets; verifies approver is one of the phase-(a) approving officers and structurally validates witness merge via `addVKeyWitnessSetToTransaction` for real hex txs. Merge = officer witness sets merged + sponsor `signTx`/submit (sponsor key only).
+- Real unsigned-tx build uses M091 builders (`registerUniversity` etc.) through `server/src/services/ugcTxBuilder.ts` when deployments/provider/UTxOs exist; fails closed when context missing (live blocked).
+
+## D1 - Docker workflow for Midnight proof server
+
+- Kept pinned image `midnightntwrk/proof-server:8.1.0` and existing compose command/port (127.0.0.1:6300) unchanged; I could not verify the tag/arm64 availability against official Midnight docs in this environment, so no `platform:` was added and the image/tag was not changed. Record/verify against official Midnight proof-server docs before live testnet use.
+- `proof:up` uses `docker compose -f infra/proof-server/docker-compose.yml up -d --wait` (confirmed supported by local `docker compose up --help`). Added `proof:logs`, `proof:status`, and `docker:check` (injectable command runner, no Docker required for tests).
+- Browser proof-server path: CORS preflight for the proof server image was not verified here, so dev uses a Vite proxy `/proof` -> `PROOF_SERVER_URL` (default `http://127.0.0.1:6300`) and web code has one configurable value `VITE_PROOF_SERVER_URL` (default `/proof`) in `apps/web/src/lib/proofServer.ts`. Production behavior unchanged (no proxy in built static output).
+- `/api/health` proofServer now reports reachability (`ok`/`error`/`disabled`/`unconfigured`) via a short TCP probe with a 30s cache (`server/src/services/proofServerStatus.ts`); it never reports URL credentials.

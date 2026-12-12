@@ -9,6 +9,7 @@ import { button } from '../ui/button';
 import { card } from '../ui/card';
 import { input } from '../ui/input';
 import { toast } from '../ui/toast';
+import { createActionStatus } from '../ui/actionStatus';
 import { navigate } from '../lib/router';
 import type { StaffSession } from '../university/auth';
 import {
@@ -173,6 +174,7 @@ export const renderUgcUniversities = async (
   const formError = document.createElement('p');
   formError.className = 'hidden text-sm text-danger';
   formError.setAttribute('role', 'alert');
+  const actionStatus = createActionStatus();
 
   const submit = button({
     label: 'Propose registration',
@@ -190,6 +192,7 @@ export const renderUgcUniversities = async (
     ceilingField,
     registrarField,
     formError,
+    actionStatus.element,
     submit,
     formNote,
   );
@@ -220,51 +223,45 @@ export const renderUgcUniversities = async (
       return;
     }
 
-    submit.disabled = true;
-    try {
-      const response = await fetch('/api/ugc/actions', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${session.token}`,
-        },
-        body: JSON.stringify({
-          kind: 'register_university',
-          payload: {
-            name,
-            domain,
-            enrollmentCeiling,
-            registrarEmail,
-          },
-        }),
+    const payload = { kind: 'register_university', payload: { name, domain, enrollmentCeiling, registrarEmail } };
+    const attempt = async (): Promise<void> => {
+      submit.disabled = true;
+      actionStatus.setSubmitting('Submitted, waiting for confirmation…');
+      const timeoutMs = 180_000;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('__timeout__')), timeoutMs);
       });
-      let body: unknown = null;
       try {
-        body = await response.json();
-      } catch {
-        body = null;
+        const response = await Promise.race([
+          fetch('/api/ugc/actions', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', authorization: `Bearer ${session.token}` },
+            body: JSON.stringify(payload),
+          }),
+          timeoutPromise,
+        ]);
+        let body: unknown = null;
+        try { body = await response.json(); } catch { body = null; }
+        if (!response.ok) {
+          throw new Error(errorText(body, 'The proposal could not be created.'));
+        }
+        actionStatus.setConfirmed('Confirmed. Proposal created.');
+        toast('Registration proposed. A second officer must approve it.', 'success');
+        form.reset();
+        navigate('/actions');
+      } catch (e) {
+        submit.disabled = false;
+        if (e instanceof Error && e.message === '__timeout__') {
+          actionStatus.setTimeout(() => { void attempt(); });
+        } else {
+          actionStatus.setFailed(e instanceof Error ? e.message : 'The proposal could not be created.', () => { void attempt(); });
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
       }
-      if (!response.ok) {
-        formError.textContent = errorText(
-          body,
-          'The proposal could not be created.',
-        );
-        formError.classList.remove('hidden');
-        return;
-      }
-      toast(
-        'Registration proposed. A second officer must approve it.',
-        'success',
-      );
-      form.reset();
-      navigate('/actions');
-    } catch {
-      formError.textContent =
-        'The proposal could not be created. Check your connection.';
-      formError.classList.remove('hidden');
-    } finally {
-      submit.disabled = false;
-    }
+    };
+    await attempt();
   };
 
   section.append(

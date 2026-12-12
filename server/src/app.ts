@@ -71,10 +71,13 @@ import {
   UGC_ACTION_KINDS,
   UgcActionError,
   approveUgcAction,
+  getUgcAction,
   listUgcActions,
   proposeUgcAction,
   rejectUgcAction,
+  submitUgcTxSignature,
 } from "./services/ugcActions.js";
+import { addVKeyWitnessSetToTransaction } from "@meshsdk/core-cst";
 import {
   MidnightRelayService,
   RelayInputError,
@@ -87,6 +90,7 @@ import {
 import { formatAda } from "../../scripts/cardano-ping";
 import { createAnchorHooks, type AnchorHooks } from "./cardano/anchorHooks.js";
 import { reconcileAnchors } from "./cardano/reconcile.js";
+import { createProofServerStatusChecker } from "./services/proofServerStatus.js";
 
 const otpRequestSchema = z.object({ email: z.string().email() });
 const otpVerifySchema = z.object({
@@ -138,6 +142,11 @@ const universityQuerySchema = z
 const ugcActionCreateSchema = z.object({
   kind: z.enum(UGC_ACTION_KINDS),
   payload: z.unknown(),
+  expiresAt: z.string().optional(),
+  approvalSignature: z.object({ signature: z.string().min(1), key: z.string().min(1) }),
+});
+const ugcApprovalSchema = z.object({
+  approvalSignature: z.object({ signature: z.string().min(1), key: z.string().min(1) }),
 });
 
 interface ComplaintViewer {
@@ -270,12 +279,6 @@ export const buildApp = async (
       mnemonic: config.SPONSOR_MNEMONIC,
     });
   }
-  // Mock-mode key for UGC approval HMACs. A configured UGC_ACTION_SECRET wins;
-  // otherwise the existing email-hash salt keeps local/demo installs working.
-  const ugcActionSecret =
-    config.UGC_ACTION_SECRET !== undefined && config.UGC_ACTION_SECRET !== ""
-      ? config.UGC_ACTION_SECRET
-      : config.EMAIL_HASH_SALT;
 
   await app.register(cors, {
     origin: config.WEB_ORIGIN,
@@ -369,6 +372,11 @@ export const buildApp = async (
     }
   };
 
+  const checkProofServer = createProofServerStatusChecker({
+    getMode: () => config.CHAIN_MODE,
+    getUrl: () => config.PROOF_SERVER_URL,
+  });
+
   app.get('/api/health', async () => {
     let cardanoProviderStatus = 'unconfigured';
     let cardanoSponsorBalance: { lovelace: string; ada: string } | null = null;
@@ -399,14 +407,7 @@ export const buildApp = async (
                 ? 'configured'
                 : 'unconfigured',
         },
-        proofServer: {
-          status:
-            config.CHAIN_MODE !== 'testnet'
-              ? 'disabled'
-              : config.PROOF_SERVER_URL?.trim()
-                ? 'configured'
-                : 'unconfigured',
-        },
+        proofServer: await checkProofServer(),
         contractAddress:
           typeof config.MIDNIGHT_CONTRACT_ADDRESS === 'string' &&
           config.MIDNIGHT_CONTRACT_ADDRESS.trim() !== ''
@@ -1049,7 +1050,7 @@ export const buildApp = async (
     },
   );
 
-  // M074: UGC multi-signature actions. Any UGC officer can propose; the action
+  // M074/M117: UGC multi-signature actions. Any UGC officer can propose; the action
   // executes only after UGC_ACTION_APPROVALS_REQUIRED distinct officers approve.
   // University staff and unauthenticated callers are refused.
   const requireUgcOfficer = requireStaff(["ugc", "ugc_officer"]);
@@ -1070,7 +1071,7 @@ export const buildApp = async (
   app.post(
     "/api/ugc/actions",
     { preHandler: requireUgcOfficer },
-    (request, reply) => {
+    async (request, reply) => {
       const staff = request.staff;
       if (staff === undefined || staff.university_id !== null) {
         reply.code(403);
@@ -1082,11 +1083,13 @@ export const buildApp = async (
         return { error: "invalid request" };
       }
       try {
-        const action = proposeUgcAction(db, {
+        const action = await proposeUgcAction(db, {
           kind: parsed.data.kind,
           payload: parsed.data.payload,
           officer: staff,
-          signatureSecret: ugcActionSecret,
+          approvalSignature: parsed.data.approvalSignature,
+          expiresAt: parsed.data.expiresAt,
+          executeOnThreshold: config.CHAIN_MODE === 'mock',
         });
         reply.code(201);
         return action;
@@ -1099,17 +1102,39 @@ export const buildApp = async (
   app.post<{ Params: { id: string } }>(
     "/api/ugc/actions/:id/approve",
     { preHandler: requireUgcOfficer },
-    (request, reply) => {
+    async (request, reply) => {
       const staff = request.staff;
       if (staff === undefined || staff.university_id !== null) {
         reply.code(403);
         return { error: "forbidden" };
       }
+      const parsed = ugcApprovalSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        reply.code(400);
+        return { error: "invalid request" };
+      }
       try {
-        return approveUgcAction(db, {
+        return await approveUgcAction(db, {
           actionId: request.params.id,
           officer: staff,
-          signatureSecret: ugcActionSecret,
+          approvalSignature: parsed.data.approvalSignature,
+          executeOnThreshold: config.CHAIN_MODE === 'mock',
+          buildUnsignedTx: config.CHAIN_MODE === 'mock' ? undefined : async (action) => {
+            if (!sponsor) return null;
+            try {
+              const { buildUnsignedUgcActionTx } = await import('./services/ugcTxBuilder.js');
+              return await buildUnsignedUgcActionTx(action, {
+                sponsor,
+                fetchUtxos: async (address: string) => {
+                  if (address === sponsor.address) return sponsor.getUtxos();
+                  return [];
+                },
+                changeAddress: sponsor.address,
+              });
+            } catch {
+              return null;
+            }
+          },
         });
       } catch (error) {
         return ugcActionErrorReply(reply, error);
@@ -1130,6 +1155,70 @@ export const buildApp = async (
         return rejectUgcAction(db, {
           actionId: request.params.id,
           officer: staff,
+        });
+      } catch (error) {
+        return ugcActionErrorReply(reply, error);
+      }
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    "/api/ugc/actions/:id",
+    { preHandler: requireUgcOfficer },
+    (request, reply) => {
+      const staff = request.staff;
+      if (staff === undefined || staff.university_id !== null) {
+        reply.code(403);
+        return { error: "forbidden" };
+      }
+      const action = getUgcAction(db, request.params.id);
+      if (action === null) {
+        reply.code(404);
+        return { error: "not found" };
+      }
+      return action;
+    },
+  );
+
+  const ugcTxSignSchema = z.object({
+    witnessSet: z.string().min(1),
+  });
+
+  app.post<{ Params: { id: string } }>(
+    "/api/ugc/actions/:id/sign-tx",
+    { preHandler: requireUgcOfficer },
+    async (request, reply) => {
+      const staff = request.staff;
+      if (staff === undefined || staff.university_id !== null) {
+        reply.code(403);
+        return { error: "forbidden" };
+      }
+      const parsed = ugcTxSignSchema.safeParse(request.body ?? {});
+      if (!parsed.success) {
+        reply.code(400);
+        return { error: "invalid request" };
+      }
+      try {
+        return await submitUgcTxSignature(db, {
+          actionId: request.params.id,
+          officer: staff,
+          witnessSet: parsed.data.witnessSet,
+          mergeAndSubmit: async (action, witnessSets) => {
+            if (!sponsor) throw new Error('sponsor not configured');
+            if (!action.unsignedTx) throw new Error('unsigned tx missing');
+            let tx = action.unsignedTx;
+            for (const ws of witnessSets) {
+              tx = addVKeyWitnessSetToTransaction(tx, ws);
+            }
+            // sponsor signs (fee payer) and submits
+            return await sponsor.submit(tx);
+          },
+          onSubmitted: (action, txHash) => {
+            // mock/local execution of matching ledger effect after on-chain submit
+            // (real Midnight circuit call is handled by chain adapter in production wiring)
+            void txHash;
+            void action;
+          },
         });
       } catch (error) {
         return ugcActionErrorReply(reply, error);
@@ -1198,11 +1287,14 @@ export const buildApp = async (
 
       try {
         const result = await complaints.fileComplaint(parsed.data);
+        const row = db
+          .prepare('SELECT deadline_at FROM ml_complaints WHERE id = ?')
+          .get(result.id) as { deadline_at: string } | undefined;
         void anchors
           .onComplaintFiled({
             complaintId: result.id,
             payloadHash: parsed.data.payloadHash,
-            deadlineAt: '',
+            deadlineAt: row?.deadline_at ?? '',
           })
           .catch(() => {});
         return result;
@@ -1281,7 +1373,17 @@ export const buildApp = async (
           })
           .catch(() => {});
         if (parsed.data.newStatus === 'finished') {
-          void anchors.onFinished({ complaintId: request.params.id }).catch(() => {});
+          const row = db
+            .prepare('SELECT payload_hash FROM ml_complaints WHERE id = ?')
+            .get(request.params.id) as { payload_hash: string } | undefined;
+          if (row?.payload_hash) {
+            void anchors
+              .onFinished({
+                complaintId: request.params.id,
+                payloadHash: row.payload_hash,
+              })
+              .catch(() => {});
+          }
         }
         return result;
       } catch (error) {

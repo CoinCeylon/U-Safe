@@ -18,6 +18,7 @@ export interface UgcActionView {
   proposedBy: { id: number; displayName: string | null };
   createdAt: string;
   decidedAt: string | null;
+  expiresAt?: string | null;
   result: Record<string, unknown> | null;
   approvals: UgcActionApprovalView[];
   approvalsRequired: number;

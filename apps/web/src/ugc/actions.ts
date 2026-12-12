@@ -7,6 +7,8 @@
 import { badge } from '../ui/badge';
 import { button } from '../ui/button';
 import { toast } from '../ui/toast';
+import { createActionStatus } from '../ui/actionStatus';
+import { WRITE_TIMEOUT_SECONDS } from '@usafe/shared';
 import type { StaffSession } from '../university/auth';
 import {
   actionKindLabel,
@@ -28,19 +30,24 @@ const request = async <T>(
   path: string,
   token: string,
   method: 'GET' | 'POST' = 'GET',
+  body?: unknown,
 ): Promise<ApiResult<T>> => {
   try {
     const response = await fetch(path, {
       method,
-      headers: { authorization: `Bearer ${token}` },
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    let body: T | null = null;
+    let responseBody: T | null = null;
     try {
-      body = (await response.json()) as T;
+      responseBody = (await response.json()) as T;
     } catch {
-      body = null;
+      responseBody = null;
     }
-    return { ok: response.ok, status: response.status, body };
+    return { ok: response.ok, status: response.status, body: responseBody };
   } catch {
     return { ok: false, status: 0, body: null };
   }
@@ -92,46 +99,135 @@ export const renderUgcActions = async (
   section.append(heading, intro, refresh, status, list);
   outlet.replaceChildren(section);
 
+  const getCip30 = async (): Promise<{ signData: (addr: string, payload: string) => Promise<{ signature: string; key: string }>; signTx: (tx: string, partialSign?: boolean) => Promise<string>; getChangeAddress: () => Promise<string> } | null> => {
+    const cardano = (globalThis as unknown as { cardano?: Record<string, { enable?: () => Promise<{ getChangeAddress?: () => Promise<string>; getUsedAddresses?: () => Promise<string[]>; signData?: (addr: string, payload: string) => Promise<{ signature: string; key: string }>; signTx?: (tx: string, partialSign?: boolean) => Promise<string> }> }> }).cardano;
+    const wallet = cardano?.lace ?? cardano?.nami ?? cardano?.eternl ?? cardano?.yoroi;
+    if (!wallet?.enable) return null;
+    const api = await wallet.enable();
+    const getChangeAddress = async () => (await api.getChangeAddress?.()) ?? (await api.getUsedAddresses?.())?.[0] ?? '';
+    if (!api.signData || !api.signTx) return null;
+    return { signData: (addr, payload) => api.signData!(addr, payload), signTx: (tx, partial) => api.signTx!(tx, partial), getChangeAddress };
+  };
+
+  const getDevWallet = async (): Promise<{ signData: (addr: string, payload: string) => Promise<{ signature: string; key: string }>; signTx: (tx: string, partialSign?: boolean) => Promise<string>; getChangeAddress: () => Promise<string> } | null> => {
+    // Dev-only: real ed25519 signing via MeshWallet from a locally-provided mnemonic (e.g. .dev-keys/ugc-officers.json).
+    // Mnemonic stays in browser memory/localStorage only; never sent to server.
+    const stored = localStorage.getItem('usafe.dev.ugc.mnemonic');
+    const mnemonic = stored && stored.trim() ? stored.trim() : (window.prompt('Dev only: paste officer mnemonic (from .dev-keys/ugc-officers.json) to sign') ?? '').trim();
+    if (!mnemonic) return null;
+    localStorage.setItem('usafe.dev.ugc.mnemonic', mnemonic);
+    const { MeshWallet } = await import('@meshsdk/core');
+    const wallet = new MeshWallet({ networkId: 0, key: { type: 'mnemonic', words: mnemonic.split(/\s+/) } });
+    await wallet.init();
+    const addr = await wallet.getChangeAddress();
+    return {
+      getChangeAddress: () => Promise.resolve(addr),
+      signData: (a: string, payload: string) => wallet.signData(payload, a),
+      signTx: (tx: string, partialSign?: boolean) => wallet.signTx(tx, partialSign, false),
+    };
+  };
+
+  const getSigner = async () => (await getCip30()) ?? (await getDevWallet());
+
   const decide = async (
     action: UgcActionView,
     decision: 'approve' | 'reject',
     buttons: HTMLButtonElement[],
+    actionStatus: ReturnType<typeof createActionStatus>,
   ): Promise<void> => {
-    for (const item of buttons) {
-      item.disabled = true;
-    }
-    status.textContent =
-      decision === 'approve' ? 'Recording approval…' : 'Recording rejection…';
-    const result = await request<UgcActionView>(
-      `/api/ugc/actions/${encodeURIComponent(action.id)}/${decision}`,
-      session.token,
-      'POST',
-    );
-    if (!result.ok || result.body === null) {
-      status.textContent = '';
-      toast(
-        errorText(
-          result.body,
-          decision === 'approve'
-            ? 'The approval could not be recorded.'
-            : 'The rejection could not be recorded.',
-        ),
-        'danger',
-      );
+    const run = async (): Promise<void> => {
       for (const item of buttons) {
-        item.disabled = false;
+        item.disabled = true;
       }
-      return;
-    }
+      actionStatus.setSubmitting('Submitted, waiting for confirmation…');
+      status.textContent = '';
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('__timeout__')), WRITE_TIMEOUT_SECONDS * 1000);
+      });
+      try {
+        const result = await Promise.race([
+          (async () => {
+            const payloadHashBytes = await crypto.subtle.digest(
+              'SHA-256',
+              new TextEncoder().encode(JSON.stringify(action.payload)),
+            );
+            const payloadHash = Array.from(new Uint8Array(payloadHashBytes))
+              .map((b) => b.toString(16).padStart(2, '0'))
+              .join('');
+            const message = `usafe:ugc-action:v1|${action.kind}|${payloadHash}|${action.expiresAt ?? ''}`;
+            const hex = Array.from(new TextEncoder().encode(message))
+              .map((b) => b.toString(16).padStart(2, '0'))
+              .join('');
+            const signer = await getSigner();
+            if (!signer) {
+              throw new Error('Connect a Cardano wallet (or provide a dev mnemonic) to sign this approval.');
+            }
+            const addr = await signer.getChangeAddress();
+            if (!addr) throw new Error('Wallet cannot provide an address.');
+            const approvalSignature = await signer.signData(addr, hex);
+            const approveResult = await request<UgcActionView & { unsignedTx?: string | null }>(
+              `/api/ugc/actions/${encodeURIComponent(action.id)}/${decision}`,
+              session.token,
+              'POST',
+              { approvalSignature },
+            );
+            if (approveResult.ok && approveResult.body && decision === 'approve' && (approveResult.body.status === 'awaiting_tx_signatures' || approveResult.body.unsignedTx)) {
+              // Phase (b): co-sign the unsigned tx (partial witness) and submit.
+              const actionRes = await request<UgcActionView & { unsignedTx?: string | null }>(`/api/ugc/actions/${encodeURIComponent(action.id)}`, session.token);
+              const unsignedTx = actionRes.body?.unsignedTx ?? approveResult.body.unsignedTx ?? null;
+              if (unsignedTx) {
+                actionStatus.setSubmitting('Approval confirmed. Signing transaction…');
+                const witnessSet = await signer.signTx(unsignedTx, true);
+                const txRes = await request<UgcActionView>(`/api/ugc/actions/${encodeURIComponent(action.id)}/sign-tx`, session.token, 'POST', { witnessSet });
+                return txRes;
+              }
+            }
+            return approveResult;
+          })(),
+          timeoutPromise,
+        ]);
+        if (!result.ok || result.body === null) {
+          const msg = errorText(
+            result.body,
+            decision === 'approve'
+              ? 'The approval could not be recorded.'
+              : 'The rejection could not be recorded.',
+          );
+          actionStatus.setFailed(msg, () => { void run(); });
+          toast(msg, 'danger');
+          for (const item of buttons) item.disabled = false;
+          return;
+        }
 
-    if (decision === 'reject') {
-      toast('Proposal rejected.', 'success');
-    } else if (result.body.status === 'approved') {
-      toast('Action approved and executed.', 'success');
-    } else {
-      toast('Approval recorded. Another officer must approve.', 'info');
-    }
-    await load();
+        if (decision === 'reject') {
+          actionStatus.setConfirmed('Confirmed. Proposal rejected.');
+          toast('Proposal rejected.', 'success');
+        } else if (result.body.status === 'approved') {
+          actionStatus.setConfirmed('Confirmed. Action approved and executed.');
+          toast('Action approved and executed.', 'success');
+        } else if (result.body.status === 'awaiting_tx_signatures') {
+          actionStatus.setConfirmed('Confirmed. Transaction signature recorded. Waiting for other officer signature.');
+          toast('Transaction signature recorded.', 'info');
+        } else {
+          actionStatus.setConfirmed('Confirmed. Approval recorded. Another officer must approve.');
+          toast('Approval recorded. Another officer must approve.', 'info');
+        }
+        await load();
+      } catch (error) {
+        if (error instanceof Error && error.message === '__timeout__') {
+          actionStatus.setTimeout(() => { void run(); });
+        } else {
+          const msg = error instanceof Error ? error.message : 'The action could not be completed.';
+          actionStatus.setFailed(msg, () => { void run(); });
+          toast(msg, 'danger');
+        }
+        for (const item of buttons) item.disabled = false;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+    await run();
   };
 
   const actionCard = (action: UgcActionView): HTMLElement => {
@@ -167,23 +263,57 @@ export const renderUgcActions = async (
     article.append(header, proposed, progress);
 
     if (action.status === 'pending') {
+      const actionStatus = createActionStatus();
       const actions = document.createElement('div');
       actions.className = 'mt-3 flex flex-wrap gap-2';
       const approveButton = button({
         label: 'Approve',
         onClick: () => {
-          void decide(action, 'approve', [approveButton, rejectButton]);
+          void decide(action, 'approve', [approveButton, rejectButton], actionStatus);
         },
       });
       const rejectButton = button({
         label: 'Reject',
         variant: 'danger',
         onClick: () => {
-          void decide(action, 'reject', [approveButton, rejectButton]);
+          void decide(action, 'reject', [approveButton, rejectButton], actionStatus);
         },
       });
       actions.append(approveButton, rejectButton);
-      article.append(actions);
+      article.append(actions, actionStatus.element);
+    } else if (action.status === 'awaiting_tx_signatures') {
+      const actionStatus = createActionStatus();
+      const actions = document.createElement('div');
+      actions.className = 'mt-3 flex flex-wrap gap-2';
+      const signBtn = button({
+        label: 'Sign transaction',
+        onClick: () => {
+          void (async () => {
+            const run = async (): Promise<void> => {
+              signBtn.disabled = true;
+              actionStatus.setSubmitting('Submitted, waiting for confirmation…');
+              try {
+                const signer = await getSigner();
+                if (!signer) throw new Error('Connect a Cardano wallet (or provide a dev mnemonic) to sign.');
+                const actionRes = await request<UgcActionView & { unsignedTx?: string | null }>(`/api/ugc/actions/${encodeURIComponent(action.id)}`, session.token);
+                const unsignedTx = actionRes.body?.unsignedTx ?? null;
+                if (!unsignedTx) throw new Error('Unsigned transaction is not available yet.');
+                const witnessSet = await signer.signTx(unsignedTx, true);
+                const txRes = await request<UgcActionView>(`/api/ugc/actions/${encodeURIComponent(action.id)}/sign-tx`, session.token, 'POST', { witnessSet });
+                if (!txRes.ok || !txRes.body) throw new Error(errorText(txRes.body, 'Could not submit transaction signature.'));
+                actionStatus.setConfirmed(txRes.body.status === 'approved' ? 'Confirmed. Transaction submitted.' : 'Confirmed. Signature recorded. Waiting for other officer.');
+                await load();
+              } catch (e) {
+                signBtn.disabled = false;
+                actionStatus.setFailed(e instanceof Error ? e.message : 'Could not sign transaction.', () => { void run(); });
+              }
+            };
+            await run();
+          })();
+        },
+      });
+      actions.append(signBtn);
+      article.append(actions, actionStatus.element);
     }
 
     return article;

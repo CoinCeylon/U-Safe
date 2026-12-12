@@ -1,12 +1,21 @@
 // M114: wire anchor service into ledger events.
 //
-// Filing/status anchors are queued in the anchors table (M093). Deadline UTxO
-// and markOverdue/closeDeadline actions require a deployed Cardano script and a
-// funded sponsor wallet; when not configured they are skipped (no-op) so mock
-// mode and unconfigured testnet stays safe.
+// All Cardano actions are queued (M093) and never block the user. Hooks only
+// enqueue and are wrapped so a queue/DB failure never fails a student action.
+// Logs must not contain identifiers, hashes, emails or bodies.
 
 import type { AnchorRepository } from './anchors.js';
+import type { DeadlineUtxoRepository } from './deadlineUtxos.js';
 import { filingAnchorHash, statusAnchorHash } from './anchorHash.js';
+
+export interface AnchorHooksOptions {
+  /** When false, hooks are no-ops (ANCHOR_HOOKS=0). Defaults to enabled. */
+  enabled?: boolean;
+  /** Sponsor/closer key hash (56 hex). Required to lock deadline UTxOs. */
+  closerKeyHash?: string;
+  /** Deadline UTxO tracking repo (M114). */
+  deadlineUtxos?: DeadlineUtxoRepository | null;
+}
 
 export interface AnchorHooks {
   onComplaintFiled(input: {
@@ -19,42 +28,95 @@ export interface AnchorHooks {
     status: string;
     historyIndex: number;
   }): Promise<void>;
-  onEscalated(input: { complaintId: string }): Promise<void>;
-  onFinished(input: { complaintId: string }): Promise<void>;
+  onEscalated(input: {
+    complaintId: string;
+    payloadHash: string;
+    deadlineAt: string;
+  }): Promise<void>;
+  onFinished(input: {
+    complaintId: string;
+    payloadHash: string;
+  }): Promise<void>;
 }
+
+const noop: AnchorHooks = {
+  async onComplaintFiled() {},
+  async onStatusChanged() {},
+  async onEscalated() {},
+  async onFinished() {},
+};
+
+const safe = async (fn: () => Promise<void>): Promise<void> => {
+  try {
+    await fn();
+  } catch {
+    // Never fail the caller and never log identifiers.
+  }
+};
+
+const parseDeadlineMs = (deadlineAt: string): number | null => {
+  if (typeof deadlineAt !== 'string' || deadlineAt.trim() === '') return null;
+  const ms = Date.parse(deadlineAt);
+  return Number.isFinite(ms) ? ms : null;
+};
 
 export const createAnchorHooks = (
   repo: AnchorRepository | null,
+  options: AnchorHooksOptions = {},
 ): AnchorHooks => {
-  if (!repo) {
-    return {
-      async onComplaintFiled() {},
-      async onStatusChanged() {},
-      async onEscalated() {},
-      async onFinished() {},
-    };
+  if (!repo || options.enabled === false) {
+    return noop;
   }
+  const closerKeyHash = options.closerKeyHash?.trim().toLowerCase() ?? '';
+  const deadlineUtxos = options.deadlineUtxos ?? null;
+
   return {
     async onComplaintFiled(input) {
-      const refHash = await filingAnchorHash(input.complaintId, input.payloadHash);
-      repo.enqueueAnchor({ kind: 'filing', refHash });
-      // Deadline UTxO locking (M091/M114) is performed by the configured
-      // Cardano worker when a sponsor + script deployment is available.
-      void input.deadlineAt;
+      await safe(async () => {
+        const refHash = await filingAnchorHash(input.complaintId, input.payloadHash);
+        repo.enqueueAnchor({ kind: 'filing', refHash });
+        const deadlineMs = parseDeadlineMs(input.deadlineAt);
+        // Lock a deadline UTxO (datum carries the complaint reference hash and
+        // deadline). Only enqueued when we have the data needed to build it.
+        if (deadlineMs !== null && closerKeyHash && deadlineUtxos) {
+          deadlineUtxos.upsertPendingLock({
+            refHash,
+            deadlineMs,
+            closerKeyHash,
+          });
+          repo.enqueueAnchor({ kind: 'deadline_lock', refHash });
+        }
+      });
     },
+
     async onStatusChanged(input) {
-      const refHash = await statusAnchorHash(
-        input.complaintId,
-        input.status,
-        input.historyIndex,
-      );
-      repo.enqueueAnchor({ kind: 'status', refHash });
+      await safe(async () => {
+        const refHash = await statusAnchorHash(
+          input.complaintId,
+          input.status,
+          input.historyIndex,
+        );
+        repo.enqueueAnchor({ kind: 'status', refHash });
+      });
     },
-    async onEscalated() {
-      // markOverdue tx is queued by a configured Cardano worker (M114).
+
+    async onEscalated(input) {
+      await safe(async () => {
+        const refHash = await filingAnchorHash(input.complaintId, input.payloadHash);
+        const deadlineMs = parseDeadlineMs(input.deadlineAt);
+        repo.enqueueAnchor({
+          kind: 'deadline_overdue',
+          refHash,
+          nextAttemptAt: deadlineMs ?? undefined,
+        });
+      });
     },
-    async onFinished() {
-      // closeDeadline tx is queued by a configured Cardano worker (M114).
+
+    async onFinished(input) {
+      await safe(async () => {
+        const refHash = await filingAnchorHash(input.complaintId, input.payloadHash);
+        repo.enqueueAnchor({ kind: 'deadline_close', refHash });
+      });
     },
   };
 };

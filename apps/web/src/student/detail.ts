@@ -29,6 +29,8 @@ import {
   submitSupport,
 } from "./support";
 import { toast } from "../ui/toast";
+import { createActionStatus } from "../ui/actionStatus";
+import { WRITE_TIMEOUT_SECONDS } from "@usafe/shared";
 import { getCommunityKey } from "./submit";
 import { loadComplaintDescription } from "./complaintContent";
 import { rememberComplaintText } from "./complaint-text";
@@ -240,51 +242,77 @@ export async function renderDetail(
     };
     updateButton();
 
+    const supportStatus = createActionStatus();
+    supportStatus.element.className = "text-sm";
+
+    let preparedSupportProof: Awaited<ReturnType<typeof buildSupportProof>> | null = null;
+
+    const runSupport = async (): Promise<void> => {
+      if (alreadySupported) return;
+      busy = true;
+      updateButton();
+      supportStatus.setSubmitting();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeoutMs = WRITE_TIMEOUT_SECONDS * 1000;
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('__timeout__')), timeoutMs);
+      });
+      try {
+        const count = await Promise.race([
+          (async () => {
+            if (preparedSupportProof === null) {
+              await ensureUnlocked(universityId);
+              const currentSecret = getStudentSecret();
+              if (currentSecret === null) {
+                throw new Error("Student secret is not available");
+              }
+              const currentCredential =
+                getCachedCredential() ?? (await refreshCredential(universityId));
+              preparedSupportProof = await buildSupportProof(
+                currentSecret,
+                universityId,
+                complaintId,
+                currentCredential,
+              );
+            }
+            // Reuse the same prepared proof (same nullifier) on retry.
+            return await submitSupport(complaintId, preparedSupportProof);
+          })(),
+          timeoutPromise,
+        ]);
+        alreadySupported = true;
+        await rememberSupported(complaintId);
+        supportLine.textContent = supportText(count);
+        supportStatus.setConfirmed("Confirmed. Your support was recorded.");
+        toast("Your support was recorded.", "success");
+      } catch (error) {
+        if (error instanceof DuplicateSupportError) {
+          // A reused nullifier after a previous success is Confirmed, not an error.
+          alreadySupported = true;
+          await rememberSupported(complaintId);
+          supportStatus.setConfirmed("Confirmed. This support was already recorded.");
+          toast("You already support this complaint.", "info");
+        } else if (error instanceof Error && error.message === '__timeout__') {
+          supportStatus.setTimeout(() => { void runSupport(); });
+        } else {
+          supportStatus.setFailed(
+            friendlyError(error, "Could not support this complaint."),
+            () => { void runSupport(); },
+          );
+          toast(friendlyError(error, "Could not support this complaint."), "danger");
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
+        busy = false;
+        updateButton();
+      }
+    };
+
     supportButton.addEventListener("click", () => {
       if (busy || alreadySupported) {
         return;
       }
-      busy = true;
-      updateButton();
-
-      void (async () => {
-        try {
-          await ensureUnlocked(universityId);
-          const currentSecret = getStudentSecret();
-          if (currentSecret === null) {
-            throw new Error("Student secret is not available");
-          }
-          const currentCredential =
-            getCachedCredential() ?? (await refreshCredential(universityId));
-          const proof = await buildSupportProof(
-            currentSecret,
-            universityId,
-            complaintId,
-            currentCredential,
-          );
-          const count = await submitSupport(complaintId, proof);
-          alreadySupported = true;
-          await rememberSupported(complaintId);
-          supportLine.textContent = supportText(count);
-          toast("Your support was recorded.", "success");
-        } catch (error) {
-          if (error instanceof DuplicateSupportError) {
-            // A retry or a second click must not look like a failure.
-            alreadySupported = true;
-            await rememberSupported(complaintId);
-            toast("You already support this complaint.", "info");
-          } else {
-            // Offline clicks get a friendly offline message; nothing was sent.
-            toast(
-              friendlyError(error, "Could not support this complaint."),
-              "danger",
-            );
-          }
-        } finally {
-          busy = false;
-          updateButton();
-        }
-      })();
+      void runSupport();
     });
 
     const back = document.createElement("a");
@@ -292,7 +320,7 @@ export async function renderDetail(
     back.className = "text-sm text-primary underline";
     back.textContent = "Back to community feed";
 
-    container.append(card, supportButton, timeline, back);
+    container.append(card, supportButton, supportStatus.element, timeline, back);
 
     // M079: UGC notes are sealed with the community key and readable here.
     const notesSection = document.createElement("div");

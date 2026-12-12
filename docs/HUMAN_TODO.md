@@ -159,3 +159,138 @@ Notes:
 - `deployments/ugc-officers.json` contains public key hashes only. If it already exists with different hashes than the local dev keys, the script stops (it will not overwrite).
 - The registrar (CIP-68 user token recipient) is the sponsor address for this demo; real registrar wallets are later work.
 - Verify on a preprod explorer: each university has a recorded mint tx hash in `deployments/preprod.json`, the accreditation/reference tokens exist, and on-chain metadata contains hashes only (no personal data).
+
+## M114 - Cardano deadline anchoring live check (blocked)
+
+Code is complete and offline tests pass (`npm run check`). The remaining
+blocker is a live Cardano preprod confirmation.
+
+Needed from a human (secrets stay local, never committed):
+
+1. Fund/configure a preprod sponsor wallet and set local env (do not commit):
+   - `SPONSOR_MNEMONIC` (24 words)
+   - `SPONSOR_KEY_HASH` (56-hex sponsor/closer payment key hash)
+   - provider settings (`CARDANO_PROVIDER` / `BLOCKFROST_KEY` or Koios settings)
+   - keep `ANCHOR_HOOKS` unset/empty (or not `0`) so hooks enqueue.
+2. Finish Cardano deployment so deadline script context exists:
+   - run `npm run aiken:build` if needed
+   - run the deploy flow that produces `deployments/preprod.json` and compiled
+     blueprint context (`npm run deploy:cardano` / project deploy instructions)
+   - confirm `deployments/preprod.json` contains the UGC multisig hash and the
+     built scripts are loadable.
+3. Start server in testnet mode with DB migrations applied (`015_anchor_deadline_kinds.sql`).
+4. File a complaint (mock/student flow as supported by the environment), then
+   wait for the anchor worker to process.
+5. Verify on preprod explorer:
+   - a filing anchor tx is confirmed (anchors row kind `filing` confirmed)
+   - a `deadline_lock` tx is confirmed and a deadline script UTxO exists with
+     datum containing the complaint reference hash and deadline
+6. Trigger escalation and finish flows, then verify `deadline_overdue`
+   (`markOverdue`) and `deadline_close` (`closeDeadline`) txs are confirmed.
+7. Record tx hashes / explorer links in PROGRESS/notes (no secrets, no
+   identifiers). If any step fails, capture only path/status/duration and a
+   sanitized error.
+
+## M116 - Proof-server-mid-action check (blocked)
+
+Code/UX wiring is partial and offline tests pass for actionStatus transitions.
+The literal "stop the proof server mid-action" check needs a real Midnight
+proof server.
+
+1. Start the real proof server and run the web app in testnet mode.
+2. Begin a student write action that requires proving (file/support as wired for
+   testnet proving).
+3. Stop the proof server mid-action.
+4. Confirm the UI shows a clear failure/timeout message and a Retry button.
+5. Restart the proof server and click Retry; confirm the same prepared action is
+   reused (same nullifier/slot) and the action ends as Confirmed or the
+   already-used-nullifier case shows Confirmed (no double count).
+6. Record result (no nullifiers/commitments/secrets).
+
+## M117 - Real UGC multisig appears on both chains (blocked)
+
+Code/offline tests are complete for phase (a) CIP-8 approval verification and
+phase (b) tx-signature merge seam. Live on-chain execution needs real setup.
+
+1. Provide funded preprod sponsor wallet + provider config (no secrets in git).
+2. Ensure `deployments/preprod.json` contains real `ugcMultisig.keyHashes` and
+   deployed script refs; officer staff addresses must correspond to those keys.
+3. Connect real officer Cardano wallets (Lace/CIP-30) for two distinct UGC
+   officers.
+4. Propose a UGC action; each officer approves via wallet `signData` (canonical
+   action message). Confirm server accepts only registered officer keys and
+   rejects non-officer/duplicate/replay/expired.
+5. After 2 distinct approvals, confirm action becomes `awaiting_tx_signatures`
+   and server builds the correct unsigned tx (register/suspend/set_ceiling).
+6. Each approving officer co-signs with CIP-30 `signTx` (partial). Server merges
+   witness sets + sponsor fee signature and submits; confirm tx hash on Cardano
+   preprod explorer.
+7. Confirm matching Midnight circuit call/result through the real testnet ledger
+   (mock mode already executes locally). Record only tx hashes/public IDs.
+
+## TOOLING - cardano:smoke live run (Human test 8, blocked)
+
+Code/offline tests are complete. Live run needs a funded sponsor wallet and a
+completed `deploy:cardano`.
+
+Prereqs (local, never commit secrets): `CARDANO_NETWORK=preprod`,
+`SPONSOR_MNEMONIC` (funded), provider config (`CARDANO_PROVIDER`/Blockfrost or
+Koios), completed `npm run deploy:cardano` so `deployments/preprod.json` and
+`.dev-keys/ugc-officers.json` exist.
+
+1. Default (deadline) smoke:
+   - Run `npm run cardano:smoke`
+   - Expect: lock tx id printed; immediate `markOverdue` attempt is rejected and
+     script prints `PASS: early MarkOverdue was rejected`; countdown waits past
+     deadline (no busy loop); retry prints `markOverdue` tx id and
+     `PASS: MarkOverdue succeeded after deadline`; close tx id and
+     `PASS: closeDeadline succeeded`. Exit code 0.
+2. Certificate smoke:
+   - Run `npm run cardano:smoke -- --certificate`
+   - Expect: only-registrar signature attempt rejected with
+     `PASS: mintCertificate with only registrar signature was rejected`; then
+     registrar + 2 officer signatures succeeds with certificate tx id and
+     `PASS: mintCertificate succeeded with registrar + 2 officer signatures`.
+3. Record only addresses/hashes/tx ids (no mnemonics/keys/signatures/provider tokens).
+
+## Docker setup (Midnight proof server)
+
+1. Install Docker Desktop (macOS) and confirm: `docker --version`
+2. Start Docker Desktop and confirm the daemon: `docker info`
+3. Check prerequisites: `npm run docker:check` (PASS means Docker is ready)
+4. Start proof server (waits until healthy): `npm run proof:up`
+5. Verify: `npm run proof:health` (expect `Proof server is reachable...`)
+6. Useful: `npm run proof:status`, `npm run proof:logs`, stop with `npm run proof:down`
+
+Expected first pull: the pinned image `midnightntwrk/proof-server:8.1.0` may be several GB; the first `proof:up` can take a while.
+
+Troubleshooting:
+
+| Symptom | What to do |
+|---|---|
+| `docker:check` says not installed | Install Docker Desktop, reopen terminal, rerun `npm run docker:check` |
+| Docker daemon not running | Start Docker Desktop, then `docker info` should succeed |
+| Port 6300 already in use | Stop the other process/container using 6300, or change the host port mapping in `infra/proof-server/docker-compose.yml` (keep PROOF_SERVER_URL in sync) |
+| Image pull failure | Check network/VPN; retry `npm run proof:up`; confirm the pinned image tag exists in official Midnight docs/images |
+| Healthcheck never turns healthy | Run `npm run proof:logs` and `npm run proof:status`; confirm port 6300 is listening; retry `npm run proof:down` then `npm run proof:up` |
+| Apple Silicon (arm64) note | If the image has no arm64 build, add `platform: linux/amd64` only after verifying (slower under emulation). Current compose leaves platform unset because this was not verified here. |
+
+## M116 - literal "stop the proof server mid-action" check (blocked)
+
+Code/offline tests are complete (actionStatus wrapper + guard + retry/timeout tests). The literal mid-action proof-server failure needs a real proof server.
+
+1. Run the real proof server and the app in testnet mode (`npm run proof:up`, `npm run proof:health`).
+2. Start a student filing/support action that requires proving.
+3. Stop the proof server mid-action: `docker stop usafe-proof-server`. Confirm the UI shows a clear failure/timeout message and a Retry button (no nullifier/commitment shown).
+4. Restart the proof server: `docker start usafe-proof-server` (wait until healthy: `npm run proof:health`). Press Retry; confirm the same prepared action completes (same nullifier/slot/payload) and the effect happens exactly once (no double count).
+
+## M117 - live "appears on both chains" (blocked)
+
+Code/routes/web wiring/offline tests are in place. Live execution still needs human setup.
+
+1. Fund preprod sponsor wallet and configure provider env (`CARDANO_NETWORK=preprod`, provider key, `SPONSOR_MNEMONIC`) — never commit secrets.
+2. Run `deploy:cardano` so `deployments/preprod.json` has real `ugcMultisig` script hash/cbor/address and registry scripts/utxos.
+3. Ensure two UGC officer CIP-30 wallets correspond to `deployments/preprod.json` `ugcMultisig.keyHashes` (or dev mnemonics from `.dev-keys/ugc-officers.json` for dev mode).
+4. Start app in real/testnet mode. Propose a UGC action; officer A approves (CIP-8 signData). Officer B approves (CIP-8 signData) — action becomes `awaiting_tx_signatures` with unsigned tx.
+5. Officer A signs tx via wallet `signTx` (partial) and submits witness to `POST /api/ugc/actions/:id/sign-tx`; officer B does the same. Server merges witness sets + sponsor fee signature and submits.
+6. Confirm Cardano tx hash on preprod explorer and matching Midnight effect on Midnight testnet (real ledger). Record only tx hashes/public IDs.

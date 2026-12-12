@@ -11,6 +11,7 @@ import { button } from '../ui/button';
 import { card } from '../ui/card';
 import { input } from '../ui/input';
 import type { StaffSession } from './auth';
+import { createActionStatus } from '../ui/actionStatus';
 import {
   clearLoadedRoleKey,
   generateAndStoreAuthorityKey,
@@ -160,20 +161,30 @@ const renderAuthoritySection = async (
 
   // Admin can self-register (mock/demo convenience) when the key is loaded.
   if (session.staff.role === 'admin') {
+    const regStatus = createActionStatus();
     const regBtn = button({
       label: 'Register my authority key (admin)',
       variant: 'secondary',
       onClick: () => {
         const loaded = getLoadedAuthorityKey();
         if (!loaded) { showError(error, 'Unlock or generate your authority key first.'); return; }
-        regBtn.disabled = true;
-        void registerAuthorityPublicKey(session.token, staffId, loaded.publicKeyHex)
-          .then(() => { error.classList.add('hidden'); regBtn.replaceWith(successNote('Authority public key registered.')); })
-          .catch((e: unknown) => showError(error, e instanceof Error ? e.message : String(e)))
-          .finally(() => { regBtn.disabled = false; });
+        const attempt = async (): Promise<void> => {
+          regBtn.disabled = true;
+          regStatus.setSubmitting('Submitted, waiting for confirmation…');
+          try {
+            await registerAuthorityPublicKey(session.token, staffId, loaded.publicKeyHex);
+            regStatus.setConfirmed('Confirmed. Authority key registered.');
+            regBtn.replaceWith(successNote('Authority public key registered.'));
+          } catch (e: unknown) {
+            regBtn.disabled = false;
+            regStatus.setFailed(e instanceof Error ? e.message : String(e), () => { void attempt(); });
+          }
+        };
+        void attempt();
       },
     });
     actions.append(regBtn);
+    container.append(regStatus.element);
   }
 
   container.append(card('Authority key (Midnight)', statusText, keyBox, pass, actions, adminNote, error));
@@ -212,30 +223,23 @@ const renderLoadedState = (
     },
   });
 
+  const registerStatus = createActionStatus();
   const registerButton = button({
     label: 'Register public key with server',
     onClick: () => {
-      registerButton.disabled = true;
-      void registerPublicKey(
-        session.token,
-        loaded.universityId,
-        JSON.stringify(loaded.publicKeyJwk),
-      )
-        .then(() => {
-          error.classList.add('hidden');
-          registerButton.replaceWith(
-            successNote('Public key registered with the server.'),
-          );
-        })
-        .catch((error_: unknown) => {
-          showError(
-            error,
-            error_ instanceof Error ? error_.message : String(error_),
-          );
-        })
-        .finally(() => {
+      const attempt = async (): Promise<void> => {
+        registerButton.disabled = true;
+        registerStatus.setSubmitting('Submitted, waiting for confirmation…');
+        try {
+          await registerPublicKey(session.token, loaded.universityId, JSON.stringify(loaded.publicKeyJwk));
+          registerStatus.setConfirmed('Confirmed. Public key registered.');
+          registerButton.replaceWith(successNote('Public key registered with the server.'));
+        } catch (error_) {
           registerButton.disabled = false;
-        });
+          registerStatus.setFailed(error_ instanceof Error ? error_.message : String(error_), () => { void attempt(); });
+        }
+      };
+      void attempt();
     },
   });
 
@@ -245,6 +249,7 @@ const renderLoadedState = (
     fingerprint,
     note,
     session.staff.role === 'admin' ? registerButton : registrationNote,
+    registerStatus.element,
     lockButton,
     error,
   );
@@ -539,31 +544,25 @@ const renderFinishState = (
   registrationNote.textContent =
     'The key is loaded, but only an administrator can register the university public key. Ask one to finish key setup if it is not registered yet.';
 
+  const registerStatus = createActionStatus();
   const continueButton = button({
     label: 'Continue: register the public key',
     disabled: !downloaded,
     onClick: () => {
-      continueButton.disabled = true;
-      void registerPublicKey(
-        session.token,
-        loaded.universityId,
-        JSON.stringify(loaded.publicKeyJwk),
-      )
-        .then(() => {
-          error.classList.add('hidden');
-          registered.textContent =
-            'The public key is registered with the server. Complaint pages are now available.';
+      const attempt = async (): Promise<void> => {
+        continueButton.disabled = true;
+        registerStatus.setSubmitting('Submitted, waiting for confirmation…');
+        try {
+          await registerPublicKey(session.token, loaded.universityId, JSON.stringify(loaded.publicKeyJwk));
+          registerStatus.setConfirmed('Confirmed. Public key registered.');
+          registered.textContent = 'The public key is registered with the server. Complaint pages are now available.';
           registered.className = 'text-sm text-success';
-        })
-        .catch((error_: unknown) => {
-          showError(
-            error,
-            error_ instanceof Error ? error_.message : String(error_),
-          );
-        })
-        .finally(() => {
+        } catch (error_) {
           continueButton.disabled = false;
-        });
+          registerStatus.setFailed(error_ instanceof Error ? error_.message : String(error_), () => { void attempt(); });
+        }
+      };
+      void attempt();
     },
   });
 
@@ -575,6 +574,7 @@ const renderFinishState = (
     downloadButton,
     downloadNote,
     canRegister ? continueButton : registrationNote,
+    registerStatus.element,
     registered,
     error,
   );

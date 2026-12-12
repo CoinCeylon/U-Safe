@@ -27,7 +27,7 @@ export interface WalletLike {
   init(): Promise<void>;
   getChangeAddress(): Promise<string>;
   getLovelace(): Promise<string>;
-  signTx(tx: string): Promise<string>;
+  signTx(tx: string, partialSign?: boolean): Promise<string>;
 }
 
 export interface SponsorDeps {
@@ -50,6 +50,8 @@ export interface SponsorService {
   address: string;
   /** Sponsor lovelace total (integer string). */
   getBalance(): Promise<string>;
+  /** Sign an unsigned/partially-signed transaction (sponsor fee key). */
+  signTx(unsignedTx: string, partialSign?: boolean): Promise<string>;
   /** Sign and submit an unsigned transaction, returning its hash. */
   submit(unsignedTx: string): Promise<string>;
   /** Fetch UTxOs for the sponsor address (used by anchor worker). */
@@ -144,6 +146,16 @@ export const createSponsorService = async (
         );
       }
       return lovelace;
+    },
+    async signTx(unsignedTx: string, partialSign = false): Promise<string> {
+      try {
+        if (typeof unsignedTx !== 'string' || unsignedTx.trim().length === 0) {
+          throw new Error('transaction is required');
+        }
+        return await wallet.signTx(unsignedTx, partialSign);
+      } catch (error) {
+        throw new Error(safeError(error));
+      }
     },
     async submit(unsignedTx: string): Promise<string> {
       try {

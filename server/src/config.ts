@@ -42,6 +42,10 @@ const envSchema = z.object({
   BLOCKFROST_URL: z.string().optional(),
   KOIOS_TOKEN: z.string().optional(),
   SPONSOR_MNEMONIC: z.string().optional(),
+  // Sponsor/closer public key hash (56 hex) used for Cardano deadline UTxOs.
+  SPONSOR_KEY_HASH: z.string().optional(),
+  // Cardano anchor hooks (M114). Set to "0" to disable hook enqueueing.
+  ANCHOR_HOOKS: z.string().optional(),
 });
 
 export type Config = z.infer<typeof envSchema>;

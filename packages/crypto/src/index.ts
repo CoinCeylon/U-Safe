@@ -91,7 +91,3 @@ export {
   proveMembershipMock,
   verifyMembershipMock,
 } from './proof';
-export { MidnightHashAdapter } from './midnightHash';
-
-// M113 authority keys (Midnight keccak256(secret))
-export { generateAuthoritySecret, authorityPublicKey, toHex, fromHex } from './authority';

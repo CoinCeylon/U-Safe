@@ -298,11 +298,25 @@ usafe/
 ```bash
 npm run compact:build     # compile Compact circuits into TypeScript bindings
 npm run test:compact      # run the Compact simulator tests
-npm run proof:up          # start the Midnight proof server
-npm run proof:health      # check the proof server
+npm run docker:check      # check Docker is installed and the daemon is running
+npm run proof:up          # start the Midnight proof server (waits until healthy)
+npm run proof:status      # show proof-server container status
+npm run proof:logs        # follow proof-server logs
+npm run proof:health      # TCP health check for the proof server
+npm run proof:down        # stop the proof server
 npm run midnight:ping     # requires configured testnet environment
 npm run deploy:midnight   # requires a funded testnet sponsor; currently blocked
 ```
+
+#### Docker setup (proof server)
+
+1. Install Docker Desktop (macOS) and confirm: `docker --version`.
+2. Start Docker Desktop and confirm: `docker info`.
+3. Run `npm run docker:check`.
+4. Start the proof server: `npm run proof:up` (uses `docker compose ... up -d --wait`; first pull of `midnightntwrk/proof-server:8.1.0` can be large/slow).
+5. Verify: `npm run proof:health` (expected: `Proof server is reachable at 127.0.0.1:6300.`).
+
+Troubleshooting: see the Docker setup table in [`docs/HUMAN_TODO.md`](docs/HUMAN_TODO.md). The proof server is only needed for real Midnight proving (testnet); `CHAIN_MODE=mock` works without Docker.
 
 The testnet commands need the values described in [`docs/HUMAN_TODO.md`](docs/HUMAN_TODO.md). They do not run against the public network out of the box, and the repository does not include funded wallets.
 

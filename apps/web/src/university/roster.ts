@@ -3,6 +3,7 @@
 import { button } from '../ui/button';
 import { card } from '../ui/card';
 import type { StaffSession } from './auth';
+import { createActionStatus } from '../ui/actionStatus';
 
 interface RosterStats {
   rosterCount: number;
@@ -235,140 +236,153 @@ export const renderRoster = (
     }
   });
 
+  const uploadActionStatus = createActionStatus();
+  uploadStatus.append(uploadActionStatus.element);
   async function uploadRoster(): Promise<void> {
     if (file === null || uploading) {
       return;
     }
-    uploading = true;
-    uploadButton.disabled = true;
-    uploadButton.textContent = 'Uploading…';
-    uploadStatus.replaceChildren();
-    try {
-      const response = await fetch(
-        `/api/university/${encodeURIComponent(activeUniversityId)}/roster`,
-        {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${session.token}`,
-            'content-type': 'text/csv',
-          },
-          body: await file.text(),
-        },
-      );
-      const result = (await response.json()) as ImportResult;
-      if (!response.ok) {
-        throw new Error(result.error ?? `Roster upload failed (${response.status}).`);
+    const fileText = await file.text();
+    const attempt = async (): Promise<void> => {
+      uploading = true;
+      uploadButton.disabled = true;
+      uploadActionStatus.setSubmitting('Submitted, waiting for confirmation…');
+      const timeoutMs = 180_000;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeoutPromise = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('__timeout__')), timeoutMs); });
+      try {
+        const response = await Promise.race([
+          fetch(`/api/university/${encodeURIComponent(activeUniversityId)}/roster`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${session.token}`, 'content-type': 'text/csv' },
+            body: fileText,
+          }),
+          timeoutPromise,
+        ]);
+        const result = (await response.json()) as ImportResult;
+        if (!response.ok) throw new Error(result.error ?? `Roster upload failed (${response.status}).`);
+        uploadActionStatus.setConfirmed('Confirmed. Roster imported.');
+        renderImportResult(uploadStatus, result);
+        uploadStatus.prepend(uploadActionStatus.element);
+        file = null;
+        fileInput.value = '';
+        selectedFile.textContent = 'No file selected.';
+        await refreshStats();
+      } catch (error) {
+        if (error instanceof Error && error.message === '__timeout__') {
+          uploadActionStatus.setTimeout(() => { void attempt(); });
+        } else {
+          uploadActionStatus.setFailed(error instanceof Error ? error.message : 'Roster upload failed.', () => { void attempt(); });
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
+        uploading = false;
+        uploadButton.disabled = file === null;
+        uploadButton.textContent = 'Upload roster';
       }
-      renderImportResult(uploadStatus, result);
-      file = null;
-      fileInput.value = '';
-      selectedFile.textContent = 'No file selected.';
-      await refreshStats();
-    } catch (error) {
-      uploadStatus.replaceChildren(
-        errorMessage(
-          error instanceof Error ? error.message : 'Roster upload failed.',
-        ),
-      );
-    } finally {
-      uploading = false;
-      uploadButton.disabled = file === null;
-      uploadButton.textContent = 'Upload roster';
-    }
+    };
+    await attempt();
   }
 
+  const rolloverActionStatus = createActionStatus();
+  rolloverStatus.append(rolloverActionStatus.element);
   async function startRollover(): Promise<void> {
     if (rolloverFile === null || rollingOver) {
       return;
     }
-    if (
-      !window.confirm(
-        'Start a new academic year? The current enrollment tree will be replaced. Only students listed in this CSV will be eligible to re-enroll.',
-      )
-    ) {
+    if (!window.confirm('Start a new academic year? The current enrollment tree will be replaced. Only students listed in this CSV will be eligible to re-enroll.')) {
       return;
     }
-    rollingOver = true;
-    rolloverButton.disabled = true;
-    rolloverButton.textContent = 'Starting new academic year…';
-    rolloverStatus.replaceChildren();
-    try {
-      const response = await fetch(
-        `/api/university/${encodeURIComponent(activeUniversityId)}/roster/rollover`,
-        {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${session.token}`,
-            'content-type': 'text/csv',
-          },
-          body: await rolloverFile.text(),
-        },
-      );
-      const result = (await response.json()) as RolloverResult;
-      if (!response.ok) {
-        renderRolloverResult(rolloverStatus, result);
-        return;
+    const fileText = await rolloverFile.text();
+    const attempt = async (): Promise<void> => {
+      rollingOver = true;
+      rolloverButton.disabled = true;
+      rolloverActionStatus.setSubmitting('Submitted, waiting for confirmation…');
+      const timeoutMs = 180_000;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeoutPromise = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('__timeout__')), timeoutMs); });
+      try {
+        const response = await Promise.race([
+          fetch(`/api/university/${encodeURIComponent(activeUniversityId)}/roster/rollover`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${session.token}`, 'content-type': 'text/csv' },
+            body: fileText,
+          }),
+          timeoutPromise,
+        ]);
+        const result = (await response.json()) as RolloverResult;
+        if (!response.ok) {
+          renderRolloverResult(rolloverStatus, result);
+          rolloverStatus.prepend(rolloverActionStatus.element);
+          throw new Error(result.error ?? 'Academic-year rollover failed.');
+        }
+        rolloverActionStatus.setConfirmed('Confirmed. Academic year started.');
+        const message = document.createElement('p');
+        message.className = 'text-sm text-slate-700';
+        const accepted = result.accepted ?? 0;
+        message.textContent = `Academic year ${result.epoch ?? ''} started. ${accepted} continuing ${accepted === 1 ? 'student can' : 'students can'} re-enroll.`;
+        rolloverStatus.replaceChildren(rolloverActionStatus.element, message);
+        rolloverFile = null;
+        rolloverInput.value = '';
+        rolloverSelected.textContent = 'No continuing-student CSV selected.';
+        await refreshStats();
+      } catch (error) {
+        if (error instanceof Error && error.message === '__timeout__') {
+          rolloverActionStatus.setTimeout(() => { void attempt(); });
+        } else {
+          rolloverActionStatus.setFailed(error instanceof Error ? error.message : 'Academic-year rollover failed.', () => { void attempt(); });
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
+        rollingOver = false;
+        rolloverButton.disabled = rolloverFile === null;
+        rolloverButton.textContent = 'Start new academic year';
       }
-      const message = document.createElement('p');
-      message.className = 'text-sm text-slate-700';
-      const accepted = result.accepted ?? 0;
-      message.textContent =
-        `Academic year ${result.epoch ?? ''} started. ${accepted} continuing ${accepted === 1 ? 'student can' : 'students can'} re-enroll.`;
-      rolloverStatus.replaceChildren(message);
-      rolloverFile = null;
-      rolloverInput.value = '';
-      rolloverSelected.textContent = 'No continuing-student CSV selected.';
-      await refreshStats();
-    } catch (error) {
-      rolloverStatus.replaceChildren(
-        errorMessage(
-          error instanceof Error ? error.message : 'Academic-year rollover failed.',
-        ),
-      );
-    } finally {
-      rollingOver = false;
-      rolloverButton.disabled = rolloverFile === null;
-      rolloverButton.textContent = 'Start new academic year';
-    }
+    };
+    await attempt();
   }
 
+  const reissueActionStatus = createActionStatus();
+  reissueStatus.after(reissueActionStatus.element);
   async function allowReenrollment(): Promise<void> {
     if (!reissueEmail.checkValidity() || reissueButton.disabled) {
       reissueEmail.reportValidity();
       return;
     }
-    reissueButton.disabled = true;
-    reissueButton.textContent = 'Updating…';
-    reissueStatus.textContent = '';
-    try {
-      const response = await fetch(
-        `/api/university/${encodeURIComponent(activeUniversityId)}/roster/reissue`,
-        {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${session.token}`,
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({ email: reissueEmail.value }),
-        },
-      );
-      const result = (await response.json()) as { error?: string };
-      if (!response.ok) {
-        throw new Error(result.error ?? 'Could not allow re-enrollment for this entry.');
+    const email = reissueEmail.value;
+    const attempt = async (): Promise<void> => {
+      reissueButton.disabled = true;
+      reissueActionStatus.setSubmitting('Submitted, waiting for confirmation…');
+      const timeoutMs = 180_000;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeoutPromise = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('__timeout__')), timeoutMs); });
+      try {
+        const response = await Promise.race([
+          fetch(`/api/university/${encodeURIComponent(activeUniversityId)}/roster/reissue`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${session.token}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ email }),
+          }),
+          timeoutPromise,
+        ]);
+        const result = (await response.json()) as { error?: string };
+        if (!response.ok) throw new Error(result.error ?? 'Could not allow re-enrollment for this entry.');
+        reissueActionStatus.setConfirmed('Confirmed. Re-enrollment permission updated.');
+        reissueEmail.value = '';
+        await refreshStats();
+      } catch (error) {
+        if (error instanceof Error && error.message === '__timeout__') {
+          reissueActionStatus.setTimeout(() => { void attempt(); });
+        } else {
+          reissueActionStatus.setFailed(error instanceof Error ? error.message : 'Could not allow re-enrollment for this entry.', () => { void attempt(); });
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
+        reissueButton.textContent = 'Allow re-enrollment';
+        reissueButton.disabled = !reissueEmail.checkValidity();
       }
-      reissueStatus.textContent =
-        'Re-enrollment permission was updated. The old tree leaf remains until rollover.';
-      reissueEmail.value = '';
-      await refreshStats();
-    } catch (error) {
-      reissueStatus.textContent =
-        error instanceof Error
-          ? error.message
-          : 'Could not allow re-enrollment for this entry.';
-    } finally {
-      reissueButton.textContent = 'Allow re-enrollment';
-      reissueButton.disabled = !reissueEmail.checkValidity();
-    }
+    };
+    await attempt();
   }
 
   const refreshStats = async (): Promise<void> => {
