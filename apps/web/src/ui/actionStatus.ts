@@ -1,3 +1,5 @@
+import { WRITE_TIMEOUT_SECONDS } from '@usafe/shared';
+
 export type ActionPhase = 'idle' | 'submitting' | 'confirmed' | 'failed' | 'timeout';
 
 export interface ActionStatusHandle {
@@ -65,7 +67,7 @@ export async function withActionStatus<T>(
   action: () => Promise<T>,
   opts?: { timeoutMs?: number; onRetry?: () => void; confirmedMessage?: string },
 ): Promise<T> {
-  const timeoutMs = opts?.timeoutMs ?? 180_000;
+  const timeoutMs = opts?.timeoutMs ?? WRITE_TIMEOUT_SECONDS * 1000;
   status.setSubmitting();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeoutPromise = new Promise<never>((_, reject) => {

@@ -42,3 +42,11 @@ the live preprod confirmation is blocked. It needs a funded sponsor wallet
 finished Cardano deployment (`deployments/preprod.json` + compiled blueprint) so
 the worker can build/submit `deadline_lock`, `markOverdue`, and `closeDeadline`
 transactions. Exact steps are in `docs/HUMAN_TODO.md` (M114).
+
+## M116 — Proof-server-mid-action (blocked on a human)
+
+Action status helper/timeout constant is in place and key student/UGC actions
+show submitted/confirmed/failed/timeout with retry. The literal "stop the proof
+server mid-action" done-when requires a running real Midnight proof server and a
+testnet proving flow; cannot be completed offline. Steps in
+`docs/HUMAN_TODO.md` (M116).

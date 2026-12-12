@@ -190,3 +190,19 @@ Needed from a human (secrets stay local, never committed):
 7. Record tx hashes / explorer links in PROGRESS/notes (no secrets, no
    identifiers). If any step fails, capture only path/status/duration and a
    sanitized error.
+
+## M116 - Proof-server-mid-action check (blocked)
+
+Code/UX wiring is partial and offline tests pass for actionStatus transitions.
+The literal "stop the proof server mid-action" check needs a real Midnight
+proof server.
+
+1. Start the real proof server and run the web app in testnet mode.
+2. Begin a student write action that requires proving (file/support as wired for
+   testnet proving).
+3. Stop the proof server mid-action.
+4. Confirm the UI shows a clear failure/timeout message and a Retry button.
+5. Restart the proof server and click Retry; confirm the same prepared action is
+   reused (same nullifier/slot) and the action ends as Confirmed or the
+   already-used-nullifier case shows Confirmed (no double count).
+6. Record result (no nullifiers/commitments/secrets).

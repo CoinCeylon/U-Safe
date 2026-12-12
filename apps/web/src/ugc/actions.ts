@@ -7,6 +7,8 @@
 import { badge } from '../ui/badge';
 import { button } from '../ui/button';
 import { toast } from '../ui/toast';
+import { createActionStatus } from '../ui/actionStatus';
+import { WRITE_TIMEOUT_SECONDS } from '@usafe/shared';
 import type { StaffSession } from '../university/auth';
 import {
   actionKindLabel,
@@ -96,42 +98,69 @@ export const renderUgcActions = async (
     action: UgcActionView,
     decision: 'approve' | 'reject',
     buttons: HTMLButtonElement[],
+    actionStatus: ReturnType<typeof createActionStatus>,
   ): Promise<void> => {
-    for (const item of buttons) {
-      item.disabled = true;
-    }
-    status.textContent =
-      decision === 'approve' ? 'Recording approval…' : 'Recording rejection…';
-    const result = await request<UgcActionView>(
-      `/api/ugc/actions/${encodeURIComponent(action.id)}/${decision}`,
-      session.token,
-      'POST',
-    );
-    if (!result.ok || result.body === null) {
-      status.textContent = '';
-      toast(
-        errorText(
-          result.body,
-          decision === 'approve'
-            ? 'The approval could not be recorded.'
-            : 'The rejection could not be recorded.',
-        ),
-        'danger',
-      );
+    const run = async (): Promise<void> => {
       for (const item of buttons) {
-        item.disabled = false;
+        item.disabled = true;
       }
-      return;
-    }
+      actionStatus.setSubmitting(decision === 'approve' ? 'Submitted, waiting for confirmation…' : 'Submitted, waiting for confirmation…');
+      status.textContent = '';
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('__timeout__')), WRITE_TIMEOUT_SECONDS * 1000);
+      });
+      try {
+        const result = await Promise.race([
+          request<UgcActionView>(
+            `/api/ugc/actions/${encodeURIComponent(action.id)}/${decision}`,
+            session.token,
+            'POST',
+          ),
+          timeoutPromise,
+        ]);
+        if (!result.ok || result.body === null) {
+          const msg = errorText(
+            result.body,
+            decision === 'approve'
+              ? 'The approval could not be recorded.'
+              : 'The rejection could not be recorded.',
+          );
+          actionStatus.setFailed(msg, () => { void run(); });
+          toast(msg, 'danger');
+          for (const item of buttons) {
+            item.disabled = false;
+          }
+          return;
+        }
 
-    if (decision === 'reject') {
-      toast('Proposal rejected.', 'success');
-    } else if (result.body.status === 'approved') {
-      toast('Action approved and executed.', 'success');
-    } else {
-      toast('Approval recorded. Another officer must approve.', 'info');
-    }
-    await load();
+        if (decision === 'reject') {
+          actionStatus.setConfirmed('Confirmed. Proposal rejected.');
+          toast('Proposal rejected.', 'success');
+        } else if (result.body.status === 'approved') {
+          actionStatus.setConfirmed('Confirmed. Action approved and executed.');
+          toast('Action approved and executed.', 'success');
+        } else {
+          actionStatus.setConfirmed('Confirmed. Approval recorded. Another officer must approve.');
+          toast('Approval recorded. Another officer must approve.', 'info');
+        }
+        await load();
+      } catch (error) {
+        if (error instanceof Error && error.message === '__timeout__') {
+          actionStatus.setTimeout(() => { void run(); });
+        } else {
+          const msg = error instanceof Error ? error.message : 'The action could not be completed.';
+          actionStatus.setFailed(msg, () => { void run(); });
+          toast(msg, 'danger');
+        }
+        for (const item of buttons) {
+          item.disabled = false;
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+    await run();
   };
 
   const actionCard = (action: UgcActionView): HTMLElement => {
@@ -167,23 +196,24 @@ export const renderUgcActions = async (
     article.append(header, proposed, progress);
 
     if (action.status === 'pending') {
+      const actionStatus = createActionStatus();
       const actions = document.createElement('div');
       actions.className = 'mt-3 flex flex-wrap gap-2';
       const approveButton = button({
         label: 'Approve',
         onClick: () => {
-          void decide(action, 'approve', [approveButton, rejectButton]);
+          void decide(action, 'approve', [approveButton, rejectButton], actionStatus);
         },
       });
       const rejectButton = button({
         label: 'Reject',
         variant: 'danger',
         onClick: () => {
-          void decide(action, 'reject', [approveButton, rejectButton]);
+          void decide(action, 'reject', [approveButton, rejectButton], actionStatus);
         },
       });
       actions.append(approveButton, rejectButton);
-      article.append(actions);
+      article.append(actions, actionStatus.element);
     }
 
     return article;

@@ -118,6 +118,11 @@ export const UGC_ACTION_APPROVALS_REQUIRED = readPositiveInt(
   2,
 );
 
+// Honest write-action timeout (M116). UI shows a timeout message after this
+// many seconds; retry must reuse the same prepared action/nullifier.
+export const WRITE_TIMEOUT_SECONDS = readPositiveInt('WRITE_TIMEOUT_SECONDS', 180);
+
+
 export const MIN_GROUP_SIZE = readPositiveInt('MIN_GROUP_SIZE', 5);
 
 // ---------------------------------------------------------------------------

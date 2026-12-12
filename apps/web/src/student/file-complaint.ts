@@ -46,6 +46,8 @@ import {
   type SubmissionInput,
   type SubmitStepId,
 } from './submit';
+import { createActionStatus } from '../ui/actionStatus';
+import { WRITE_TIMEOUT_SECONDS } from '@usafe/shared';
 
 export interface FileComplaintInput {
   description: string;
@@ -658,27 +660,33 @@ function renderSubmissionFlow(
   note.textContent =
     'Your files are encrypted in this browser before anything is uploaded. The last step waits a random few seconds so the moment you press submit cannot be linked to your complaint.';
   const progress = createProgressList();
+  const actionStatus = createActionStatus();
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
   status.className = 'text-sm text-slate-600';
-  area.append(heading, note, progress.element, status);
+  area.append(heading, note, progress.element, actionStatus.element, status);
 
   let pipeline: SubmissionPipeline | null = null;
   let busy = false;
 
-  const fail = (message: string, failedStep?: SubmitStepId): void => {
+  const fail = (message: string, failedStep?: SubmitStepId, allowRetry = true): void => {
     status.className = 'text-sm text-danger';
     status.textContent = message;
     if (failedStep !== undefined) {
       progress.update({ id: failedStep, phase: 'failed', detail: '' });
     }
-    const retry = button({
-      label: 'Retry from the failed step',
-      onClick: () => void attempt(),
-    });
-    area.append(retry);
-    retry.focus();
-  };  const attempt = async (): Promise<void> => {
+    actionStatus.setFailed(message, allowRetry ? () => void attempt() : undefined);
+    if (allowRetry) {
+      const retry = button({
+        label: 'Retry from the failed step',
+        onClick: () => void attempt(),
+      });
+      area.append(retry);
+      retry.focus();
+    }
+  };
+
+  const attempt = async (): Promise<void> => {
     if (busy) {
       return;
     }
@@ -692,6 +700,7 @@ function renderSubmissionFlow(
     progress.reset();
     status.className = 'text-sm text-slate-600';
     status.textContent = 'Working… you can leave this page open.';
+    actionStatus.setSubmitting('Submitted, waiting for confirmation…');
 
     const universityId = getRememberedUniversity();
     if (universityId === null) {
@@ -735,11 +744,20 @@ function renderSubmissionFlow(
       );
     }
 
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutMs = WRITE_TIMEOUT_SECONDS * 1000;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('__timeout__')), timeoutMs);
+    });
     try {
-      const { complaintId } = await pipeline.run(progress.update);
+      const { complaintId } = await Promise.race([
+        pipeline.run(progress.update),
+        timeoutPromise,
+      ]);
       progress.update({ id: 'receipt', phase: 'done', detail: '' });
       status.className = 'text-sm text-success';
       status.textContent = 'Submitted. Your complaint is now on record.';
+      actionStatus.setConfirmed('Confirmed. Your complaint is on record.');
       const success = document.createElement('div');
       success.className = 'rounded-md bg-success-light p-3 text-sm text-slate-700';
       const line = document.createElement('p');
@@ -762,7 +780,13 @@ function renderSubmissionFlow(
       area.append(success);
       toast('Your complaint was submitted.', 'success');
     } catch (error) {
-      if (error instanceof StepError) {
+      if (error instanceof Error && error.message === '__timeout__') {
+        status.className = 'text-sm text-warning';
+        status.textContent = 'This is taking longer than expected.';
+        actionStatus.setTimeout(() => { void attempt(); });
+        const retry = button({ label: 'Retry from the failed step', onClick: () => void attempt() });
+        area.append(retry);
+      } else if (error instanceof StepError) {
         // An offline failure gets the friendly offline wording; the retry
         // button then resumes without re-uploading anything.
         const message = isOfflineError(error.stepCause)
@@ -772,10 +796,12 @@ function renderSubmissionFlow(
       } else if (error instanceof FilingLimitError) {
         status.className = 'text-sm text-warning';
         status.textContent = error.message;
+        actionStatus.setFailed(error.message);
       } else {
         fail(friendlyError(error, 'Submission failed.'));
       }
     } finally {
+      if (timer) clearTimeout(timer);
       busy = false;
     }
   };

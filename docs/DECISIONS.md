@@ -940,3 +940,22 @@ fixing agent did not commit anything; all changes are left for human review.
   M091 builders). It remains blocked for live explorer confirmation until a
   funded sponsor wallet and finished `deploy:cardano` provide real script/UTxO
   context.
+
+## M116 - Pending/failure states for write actions
+
+- Added `WRITE_TIMEOUT_SECONDS` (default 180, env-overridable) to
+  `packages/shared/src/constants.ts`; `apps/web/src/ui/actionStatus.ts` uses it
+  as the default timeout.
+- Wired `createActionStatus` into student support (`student/detail.ts`),
+  student filing flow (`student/file-complaint.ts`), and UGC approval decisions
+  (`ugc/actions.ts`) to show Submitted / Confirmed / Failed / Timeout with Retry.
+- Support retry reuses the same prepared proof object (same derived nullifier);
+  `DuplicateSupportError` / reused-nullifier-after-success is rendered as
+  Confirmed (not an error). Filing retry reuses the same `SubmissionPipeline`
+  instance (cached encrypted blobs/uploads/payload and same slot/nullifier
+  derivation path); pipeline already detects a lost-success by payload hash.
+- Student actions remain login-free; no nullifier/commitment is logged or shown.
+- Remaining portal write actions (roster import/rollover/reissue, community key
+  creation, university/UGC status-change modals, note/reopen, enrollment UI
+  calls) still need the same actionStatus wrapping; the literal proof-server-
+  mid-action check remains blocked on a real proof server.
