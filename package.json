@@ -29,7 +29,8 @@
     "try:event": "npm run try:event -w server",
     "try:forge": "tsx scripts/try-forge.ts",
     "try:duplicate": "tsx scripts/try-duplicate.ts",
-    "cardano:ping": "tsx scripts/cardano-ping.ts"
+    "cardano:ping": "tsx scripts/cardano-ping.ts",
+    "aiken:check": "bash -c 'export PATH=\"$HOME/.aiken/bin:$PATH\"; aiken check contracts/aiken'"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

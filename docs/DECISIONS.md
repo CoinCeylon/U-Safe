@@ -494,3 +494,8 @@ fixing agent did not commit anything; all changes are left for human review.
   `MeshWallet` with `networkId: 0` and `key: { type: 'mnemonic', words }` derives
   CIP-1852 account 0 / address 0, which is the first Lace receive address.
   The mnemonic is read from `server/.env` then the root `.env` and is never logged.
+- M082: Aiken toolchain installed via `aikup` `0.0.11` (`aiken v1.1.24+bacbeb3`),
+  project `usafe/aiken` initialized in `contracts/aiken` targeting `plutus = "v3"`,
+  with `aiken-lang/stdlib` pinned at `v4.0.0` in `contracts/aiken/aiken.toml`
+  and `contracts/aiken/aiken.lock`. Root script `npm run aiken:check` runs
+  `aiken check contracts/aiken`.

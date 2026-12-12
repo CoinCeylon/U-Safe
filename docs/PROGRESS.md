@@ -118,3 +118,4 @@ M061 | fixed | the My complaints comment now distinguishes local receipts from t
 M062 | fixed | the student help page and onboarding copy disclose that the server operator could decrypt complaint text through the delivered community key
 M064 | fixed | public-key registration is admin-only, and non-admin key setup explains that an administrator must register the key
 M081 | blocked | scripts/cardano-ping.ts (`npm run cardano:ping`) connects to Cardano preprod via Koios/Blockfrost and formats sponsor balance, with unit tests in scripts/cardano-ping.test.ts; marked blocked pending a human-funded preprod sponsor wallet (`SPONSOR_MNEMONIC` in `server/.env`, steps in `docs/HUMAN_TODO.md`)
+M082 | done | Aiken toolchain (`v1.1.24+bacbeb3`, stdlib `v4.0.0`, Plutus v3) initialized in contracts/aiken with a passing hello_world validator/tests and root `npm run aiken:check` script
