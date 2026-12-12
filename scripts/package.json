@@ -7,9 +7,11 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@meshsdk/core": "^1.9.1",
     "@usafe/chain": "0.0.0",
     "@usafe/crypto": "0.0.0",
-    "better-sqlite3": "^12.11.1"
+    "better-sqlite3": "^12.11.1",
+    "dotenv": "^18.0.10"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0"
