@@ -48,6 +48,7 @@ pub type CertificateRedeemer {
   registrar_vkh: VerificationKeyHash,
 }
 
+// RegistryDatum round-trips cleanly through Plutus Data.
 test registry_datum_roundtrips_through_data() {
   let datum =
     RegistryDatum {
@@ -61,6 +62,7 @@ test registry_datum_roundtrips_through_data() {
   parsed == datum
 }
 
+// DeadlineDatum round-trips cleanly through Plutus Data.
 test deadline_datum_roundtrips_through_data() {
   let datum =
     DeadlineDatum {
@@ -73,6 +75,7 @@ test deadline_datum_roundtrips_through_data() {
   parsed == datum
 }
 
+// CertificateDatum round-trips cleanly through Plutus Data.
 test certificate_datum_roundtrips_through_data() {
   let datum =
     CertificateDatum {
@@ -85,6 +88,7 @@ test certificate_datum_roundtrips_through_data() {
   parsed == datum
 }
 
+// RegistryAction and DeadlineAction constructors round-trip through Plutus Data.
 test actions_roundtrip_through_data() {
   let r1: Data = UpdateCeiling
   let r2: Data = Suspend

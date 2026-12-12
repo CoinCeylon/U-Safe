@@ -18,7 +18,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; vitest run'",
-    "check": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; npm run typecheck && npm run lint && npm run test'",
+    "check": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; npm run typecheck && npm run lint && npm run test && npm run aiken:check'",
     "seed": "npm run seed -w server",
     "seed:keys": "tsx scripts/seed-keys.ts",
     "seed:roster": "npm run seed:roster -w server",

@@ -195,3 +195,24 @@ test accreditation_burn_succeeds_with_multisig() {
   let tx = Transaction { ..placeholder, mint: burn_mint }
   accreditation.mint(test_multisig_hash, Void, test_policy_id, tx)
 }
+
+// Minting with a non-positive enrollment ceiling in RegistryDatum fails.
+test accreditation_mint_fails_with_non_positive_ceiling() {
+  let bad_datum =
+    RegistryDatum {
+      university_id: "university-colombo",
+      name_hash: #"aabbcc",
+      enrollment_ceiling: 0,
+      suspended: False,
+    }
+  let bad_ref_output =
+    Output {
+      address: address.from_script(test_registry_hash),
+      value: assets.from_lovelace(2_000_000)
+        |> assets.add(test_policy_id, test_ref_name(), 1),
+      datum: InlineDatum(bad_datum),
+      reference_script: None,
+    }
+  let tx = Transaction { ..valid_mint_tx(True), outputs: [bad_ref_output] }
+  !accreditation.mint(test_multisig_hash, Void, test_policy_id, tx)
+}

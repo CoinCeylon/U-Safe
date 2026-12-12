@@ -125,3 +125,4 @@ M085 | done | CIP-68 accreditation minting policy in contracts/aiken/validators/
 M086 | done | Registry spending validator in contracts/aiken/validators/registry.ak guarding CIP-68 reference UTxOs (shared CIP-68 helpers in lib/usafe/cip68.ak) for UpdateCeiling, Suspend, and Reinstate under UGC multisig with 6 passing Aiken tests
 M087 | done | Deadline spending validator in contracts/aiken/validators/deadline.ak enforcing MarkOverdue after deadline (continuing OverdueDatum at same script) and Close by closer key, with 5 passing Aiken tests
 M088 | done | Resolution certificate minting policy in contracts/aiken/validators/certificate.ak requiring both registrar signature and UGC multisig, single-token minting named by Blake2b-256(complaint_ref), and inline CertificateDatum output, with 6 passing Aiken tests
+M089 | done | All Aiken validators and library modules have >=3 commented tests (32 total checks) and `npm run aiken:check` is wired into root `npm run check`

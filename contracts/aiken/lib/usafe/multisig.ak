@@ -29,6 +29,7 @@ pub fn is_ugc_multisig_satisfied(
   spent_multisig || minted_multisig || withdrew_multisig
 }
 
+// Multisig check passes when an authorization token is minted under ugc_multisig_hash.
 test multisig_satisfied_via_mint() {
   let hash = #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   let tx =
@@ -36,6 +37,7 @@ test multisig_satisfied_via_mint() {
   is_ugc_multisig_satisfied(tx, hash)
 }
 
+// Multisig check passes when an input locked at ugc_multisig_hash is spent.
 test multisig_satisfied_via_input() {
   let hash = #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   let input =
@@ -52,6 +54,7 @@ test multisig_satisfied_via_input() {
   is_ugc_multisig_satisfied(tx, hash)
 }
 
+// Multisig check fails when no input, mint, or withdrawal references ugc_multisig_hash.
 test multisig_rejected_when_absent() {
   let hash = #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   !is_ugc_multisig_satisfied(placeholder, hash)
