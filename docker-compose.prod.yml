@@ -1,0 +1,62 @@
+name: usafe-prod
+
+services:
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: server-prod
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      CHAIN_MODE: ${CHAIN_MODE:-mock}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:8080}
+      DATABASE_PATH: /data/usafe.db
+      BLOB_DIR: /blobs
+      EMAIL_HASH_SALT: ${EMAIL_HASH_SALT:-dev-email-hash-salt}
+      SESSION_SECRET: ${SESSION_SECRET:-change-me-dev-session-secret}
+      COMMUNITY_DELIVERY_SECRET: ${COMMUNITY_DELIVERY_SECRET:-change-me-dev-delivery-secret}
+      UGC_ACTION_SECRET: ${UGC_ACTION_SECRET:-change-me-dev-ugc-action-secret}
+      PROOF_SERVER_URL: ${PROOF_SERVER_URL:-http://proof-server:6300}
+    volumes:
+      - usafe-data:/data
+      - usafe-blobs:/blobs
+      - usafe-mailbox:/app/.dev-mailbox
+      - usafe-devkeys:/app/.dev-keys
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: web-prod
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      server:
+        condition: service_healthy
+
+  # Optional Midnight proof server (real testnet proving). Not needed for mock mode.
+  proof-server:
+    profiles: ["testnet"]
+    image: midnightntwrk/proof-server:8.1.0
+    command: ["midnight-proof-server", "-v"]
+    ports:
+      - "127.0.0.1:6300:6300"
+    environment:
+      RUST_BACKTRACE: "full"
+
+volumes:
+  usafe-data:
+  usafe-blobs:
+  usafe-mailbox:
+  usafe-devkeys:

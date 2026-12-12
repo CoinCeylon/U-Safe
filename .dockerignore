@@ -1,0 +1,37 @@
+.git
+.github
+node_modules
+**/node_modules
+npm-debug.log*
+.DS_Store
+
+# env/secrets (mounted at runtime, never baked in)
+.env
+.env.*
+server/.env
+server/.env.*
+!.env.example
+
+# local secrets/keys
+.dev-keys
+**/.dev-keys
+
+# local data (use volumes)
+data
+server/data
+.dev-mailbox
+**/.dev-mailbox
+
+# build outputs
+dist
+**/dist
+coverage
+**/coverage
+
+# local/generated
+deployments/preprod.json
+docs/PROGRESS_ARCHIVE.md
+
+# caches
+.vite
+**/.vite
