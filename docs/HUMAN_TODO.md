@@ -137,3 +137,25 @@ The Done-when (retry, then confirm after 2 confirmations) is covered by
 `server/src/cardano/anchorWorker.test.ts`. A live confirmation run needs the
 funded sponsor wallet (M092) and a provider that reports transaction
 confirmations.
+
+## M094 — Cardano deployment (blocked, live preprod run)
+
+Prereqs (from M081/M084): `server/.env` has a funded preprod `SPONSOR_MNEMONIC`
+and a reachable provider (`CARDANO_PROVIDER=koios` with `KOIOS_TOKEN`, or
+`BLOCKFROST_KEY`/`BLOCKFROST_URL`). The Cardano network must be preprod.
+
+Exact command order (from a clean repo with Node 20 available):
+
+1. `npm install`
+2. `npm run seed:all`                    # creates the seeded DB/universities used for mint planning
+3. `npm run deploy:cardano`              # builds Aiken, generates .dev-keys officer mnemonics if missing,
+                                         # writes deployments/ugc-officers.json + deployments/preprod.json,
+                                         # funds the multisig UTxO, mints one accreditation pair per seeded university
+4. Re-run `npm run deploy:cardano`       # must print "skipped (exists)" for every finished step/university
+
+Notes:
+- The script refuses to run unless `CARDANO_NETWORK` is preprod.
+- `.dev-keys/ugc-officers.json` contains demo officer mnemonics (git-ignored). Do not commit it.
+- `deployments/ugc-officers.json` contains public key hashes only. If it already exists with different hashes than the local dev keys, the script stops (it will not overwrite).
+- The registrar (CIP-68 user token recipient) is the sponsor address for this demo; real registrar wallets are later work.
+- Verify on a preprod explorer: each university has a recorded mint tx hash in `deployments/preprod.json`, the accreditation/reference tokens exist, and on-chain metadata contains hashes only (no personal data).

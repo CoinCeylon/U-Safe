@@ -40,6 +40,7 @@
     "try:event": "npm run try:event -w server",
     "midnight:ping": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; tsx scripts/midnightping.ts'",
     "deploy:midnight": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; tsx scripts/deploy-midnight.ts'",
+    "deploy:cardano": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; tsx scripts/deploy-cardano.ts'",
     "midnight:smoke": "bash -c 'if [ -s \"$HOME/.nvm/nvm.sh\" ]; then source \"$HOME/.nvm/nvm.sh\"; nvm use 20 >/dev/null 2>&1 || true; fi; tsx scripts/midnight-smoke.ts'",
     "proof:up": "docker compose -f infra/proof-server/docker-compose.yml up -d",
     "proof:down": "docker compose -f infra/proof-server/docker-compose.yml down",

@@ -22,3 +22,14 @@ preprod dry run (`npm run cardano:dryrun`) has not been executed. It needs a
 funded sponsor wallet (`SPONSOR_MNEMONIC` in `server/.env`), a reachable
 preprod provider (M081) and `deployments/preprod.json` (M084). Exact steps are
 in `docs/HUMAN_TODO.md` (M091).
+
+## M094 — Deployment script live run (blocked on a human)
+
+`scripts/deploy-cardano.ts` (`npm run deploy:cardano`) is implemented with offline
+tests, but the live preprod deployment has not been executed here. It needs a
+funded preprod sponsor wallet (`SPONSOR_MNEMONIC` in `server/.env`), a reachable
+preprod provider, and a seeded local DB (`npm run seed:all`). The exact command
+order and verification steps are in `docs/HUMAN_TODO.md` (M094). Until then
+`deployments/preprod.json` will not contain live mint transaction hashes per
+university and the M094 "done" gate (live run + second run skips everything) is
+not met.
