@@ -20,6 +20,8 @@ import {
 } from '@usafe/crypto';
 import type { MembershipProof } from '@usafe/shared';
 import { bytesToHex, type CachedCredential } from './credential';
+import { ensureProofMode } from './proofMode';
+import { buildSupportProofTestnet } from './proofTestnet';
 
 export const SUPPORT_DELAY_MIN_MS = 2_000;
 export const SUPPORT_DELAY_MAX_MS = 12_000;
@@ -44,6 +46,10 @@ export async function buildSupportProof(
   complaintId: string,
   credential: CachedCredential,
 ): Promise<MembershipProof> {
+  const mode = await ensureProofMode();
+  if (mode === 'testnet') {
+    return buildSupportProofTestnet(secret, universityId, complaintId, credential);
+  }
   const commitmentBytes = await commitment(secret);
   const context = `support|${complaintId}`;
   // The nullifier is bound to the public commitment and context, so the server

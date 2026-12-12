@@ -8,21 +8,37 @@
 // `RUN_CHAIN_TESTS=1`.
 
 import type {
+  AddComplaintNoteInput,
   AddComplaintNoteResult,
+  BuildWitnessInput,
   BuildWitnessResult,
+  EnrollCommitmentInput,
   EnrollCommitmentResult,
+  FileComplaintInput,
   FileComplaintResult,
+  GetComplaintInput,
   GetComplaintResult,
+  GetHistoryInput,
   GetHistoryResult,
+  GetLeavesInput,
   GetLeavesResult,
   GetNationalSummaryResult,
+  GetRootsInput,
   GetRootsResult,
+  GetStatsInput,
   GetStatsResult,
+  ListComplaintNotesInput,
   ListComplaintNotesResult,
+  ListComplaintsFilter,
   ListComplaintsResult,
+  MarkEscalatedInput,
   MarkEscalatedResult,
+  MembershipProof,
+  ReopenComplaintInput,
   ReopenComplaintResult,
+  SupportComplaintInput,
   SupportComplaintResult,
+  UpdateStatusInput,
   UpdateStatusResult,
 } from '@usafe/shared';
 import type { LedgerAdapter } from '../ledger.js';
@@ -39,78 +55,108 @@ export class MidnightLedger implements LedgerAdapter {
   constructor(private readonly config: MidnightLedgerConfig) {}
 
   private notWired(): never {
+    void this.config;
     throw new Error(
       'MidnightLedger is not wired to a live Midnight testnet in this environment ' +
         '(see docs/BLOCKERS.md and docs/HUMAN_TODO.md).',
     );
   }
 
-  startNewEpoch(): Promise<{ epoch: number; root: string }> {
+  startNewEpoch(universityId: string): Promise<{ epoch: number; root: string }> {
+    void universityId;
     return this.notWired();
   }
 
-  enrollCommitment(): Promise<EnrollCommitmentResult> {
+  enrollCommitment(input: EnrollCommitmentInput): Promise<EnrollCommitmentResult> {
+    void input;
     return this.notWired();
   }
 
-  buildWitness(): Promise<BuildWitnessResult> {
+  buildWitness(input: BuildWitnessInput): Promise<BuildWitnessResult> {
+    void input;
     return this.notWired();
   }
 
-  getLeaves(): Promise<GetLeavesResult> {
+  getLeaves(input: GetLeavesInput): Promise<GetLeavesResult> {
+    void input;
     return this.notWired();
   }
 
-  getRoots(): Promise<GetRootsResult> {
+  getRoots(input: GetRootsInput): Promise<GetRootsResult> {
+    void input;
     return this.notWired();
   }
 
-  fileComplaint(): Promise<FileComplaintResult> {
+  fileComplaint(input: FileComplaintInput): Promise<FileComplaintResult> {
+    void input;
     return this.notWired();
   }
 
-  supportComplaint(): Promise<SupportComplaintResult> {
+  supportComplaint(input: SupportComplaintInput): Promise<SupportComplaintResult> {
+    void input;
     return this.notWired();
   }
 
-  updateStatus(): Promise<UpdateStatusResult> {
+  updateStatus(input: UpdateStatusInput): Promise<UpdateStatusResult> {
+    void input;
     return this.notWired();
   }
 
-  markEscalated(): Promise<MarkEscalatedResult> {
+  markEscalated(input: MarkEscalatedInput): Promise<MarkEscalatedResult> {
+    void input;
     return this.notWired();
   }
 
-  reopenComplaint(): Promise<ReopenComplaintResult> {
+  reopenComplaint(input: ReopenComplaintInput): Promise<ReopenComplaintResult> {
+    void input;
     return this.notWired();
   }
 
-  addNote(): Promise<AddComplaintNoteResult> {
+  addNote(input: AddComplaintNoteInput): Promise<AddComplaintNoteResult> {
+    void input;
     return this.notWired();
   }
 
-  listNotes(): Promise<ListComplaintNotesResult> {
+  listNotes(input: ListComplaintNotesInput): Promise<ListComplaintNotesResult> {
+    void input;
     return this.notWired();
   }
 
-  listComplaints(): Promise<ListComplaintsResult> {
+  listComplaints(input: ListComplaintsFilter): Promise<ListComplaintsResult> {
+    void input;
     return this.notWired();
   }
 
-  getComplaint(): Promise<GetComplaintResult> {
+  getComplaint(input: GetComplaintInput): Promise<GetComplaintResult> {
+    void input;
     return this.notWired();
   }
 
-  getHistory(): Promise<GetHistoryResult> {
+  getHistory(input: GetHistoryInput): Promise<GetHistoryResult> {
+    void input;
     return this.notWired();
   }
 
-  getStats(): Promise<GetStatsResult> {
+  getStats(input: GetStatsInput): Promise<GetStatsResult> {
+    void input;
     return this.notWired();
   }
 
   getNationalSummary(): Promise<GetNationalSummaryResult> {
     return this.notWired();
+  }
+
+  // Server hooks call these names (mock-mode proof verification). Real
+  // Midnight proof verification is wired in M112; until then testnet mode
+  // cannot accept mock proofs.
+  verifyMembershipMock(proof: MembershipProof): Promise<boolean> {
+    void proof;
+    return Promise.resolve(false);
+  }
+
+  verifyEnrollmentProof(proof: unknown): Promise<boolean> {
+    void proof;
+    return Promise.resolve(false);
   }
 }
 

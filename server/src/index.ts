@@ -1,4 +1,4 @@
-import { MockLedger } from '@usafe/chain';
+import { createLedger } from '@usafe/chain';
 import { loadConfig } from './config.js';
 import { buildApp } from './app.js';
 import { openDatabase } from './db/index.js';
@@ -11,14 +11,26 @@ import { createSponsorService } from './cardano/sponsor.js';
 import type { SponsorService } from './cardano/sponsor.js';
 import { createAnchorRepository } from './cardano/anchors.js';
 import { createAnchorWorker } from './cardano/anchorWorker.js';
+import { createAnchorHooks } from './cardano/anchorHooks.js';
+import { reconcileAnchors } from './cardano/reconcile.js';
 import { anchorHash } from '@usafe/chain/cardano';
 import type { AnchorKind } from './cardano/anchors.js';
-import type { UTxO } from '@meshsdk/core';
 
 const main = async (): Promise<void> => {
   const config = loadConfig();
   const db = openDatabase(config.DATABASE_PATH, './migrations');
-  const ledger = new MockLedger(db, { publish });
+  const ledger =
+    config.CHAIN_MODE === 'mock'
+      ? createLedger({ mode: 'mock', db, publish })
+      : createLedger({
+          mode: 'testnet',
+          midnight: {
+            nodeUrl: config.MIDNIGHT_NODE_URL ?? '',
+            indexerUrl: config.MIDNIGHT_INDEXER_URL ?? '',
+            proofServerUrl: config.PROOF_SERVER_URL ?? '',
+            contractAddress: config.MIDNIGHT_CONTRACT_ADDRESS ?? '',
+          },
+        });
   // Sponsor wallet service (M092): create it from config when the sponsor
   // mnemonic is set and pass it to the app for the /api/admin/sponsor route.
   let sponsorService: SponsorService | undefined;
@@ -28,6 +40,8 @@ const main = async (): Promise<void> => {
     });
     sponsorService = created ?? undefined;
   }
+  const anchorRepo = sponsorService ? createAnchorRepository(db) : null;
+  const anchorHooks = createAnchorHooks(anchorRepo);
   const app = await buildApp(
     config,
     db,
@@ -36,47 +50,54 @@ const main = async (): Promise<void> => {
     undefined,
     ledger,
     sponsorService,
+    anchorHooks,
   );
 
   // Anchor worker (M093): start only when the sponsor wallet service exists
-  // (so mock mode and tests are unaffected).
+  // (so mock mode and tests are unaffected). Uses real sponsor UTxOs and
+  // provider confirmation checks (no fake inputs).
   let anchorWorker: ReturnType<typeof createAnchorWorker> | undefined;
-  if (sponsorService) {
-    const anchorRepo = createAnchorRepository(db);
+  if (sponsorService && anchorRepo) {
     const sponsorAddress = sponsorService.address;
     const buildAnchorTx = async (
       kind: AnchorKind,
       refHash: string,
     ): Promise<string> => {
       const recordType = kind === 'filing' ? 'filing' : 'status';
-      const utxo: UTxO = {
-        input: { txHash: 'aa'.repeat(32), outputIndex: 0 },
-        output: {
-          address: sponsorAddress,
-          amount: [{ unit: 'lovelace', quantity: '10000000' }],
-        },
-      };
+      const utxos = await sponsorService.getUtxos();
+      if (utxos.length === 0) {
+        throw new Error('sponsor wallet has no UTxOs available for anchoring');
+      }
       return anchorHash(
         { recordType, hash32: refHash },
-        { changeAddress: sponsorAddress, utxos: [utxo] },
+        { changeAddress: sponsorAddress, utxos },
       );
     };
     anchorWorker = createAnchorWorker({
       repo: anchorRepo,
       build: buildAnchorTx,
       submit: (tx) => sponsorService.submit(tx),
-      getConfirmations: () => Promise.resolve(0),
+      getConfirmations: (txHash) => sponsorService.getConfirmations(txHash),
       clock: () => Date.now(),
     });
     anchorWorker.start();
   }
 
-  const escalationHandle = startEscalationJob(db);
+  // The mock escalation job updates the mock SQLite tables directly. In
+  // testnet mode the real chain is the source of truth (M110+).
+  const escalationHandle =
+    config.CHAIN_MODE === 'mock' ? startEscalationJob(db) : undefined;
+
+  // M115: reconciliation every 5 minutes (report only; never auto-fix).
+  const reconcileHandle = setInterval(() => {
+    void reconcileAnchors(db).catch(() => {});
+  }, 5 * 60 * 1000);
 
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, 'shutting down');
     try {
-      stopEscalationJob(escalationHandle);
+      if (escalationHandle) stopEscalationJob(escalationHandle);
+      clearInterval(reconcileHandle);
       anchorWorker?.stop();
       await app.close();
       db.close();

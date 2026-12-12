@@ -49,6 +49,8 @@ import {
   type SealedPayloadBlob,
 } from '../lib/sealedEnvelope';
 import type { CachedCredential } from './credential';
+import { ensureProofMode } from './proofMode';
+import { buildFileProofTestnet } from './proofTestnet';
 import { rememberComplaintText } from './complaint-text';
 import { saveFilingReceipt, type FilingReceipt } from './filings';
 
@@ -166,6 +168,10 @@ export async function buildFileProof(
   slot: 0 | 1,
   credential: CachedCredential,
 ): Promise<MembershipProof> {
+  const mode = await ensureProofMode();
+  if (mode === 'testnet') {
+    return buildFileProofTestnet(secret, universityId, yearMonth, slot, credential);
+  }
   const commitmentBytes = await commitment(secret);
   const context = `file|${yearMonth}|${slot}`;
   // Nullifier bound to the public commitment + context (M038); the server can
@@ -195,6 +201,14 @@ export async function buildDeliveryProof(
   universityId: string,
   credential: CachedCredential,
 ): Promise<MembershipProof> {
+  const mode = await ensureProofMode();
+  if (mode === 'testnet') {
+    // M112: real proving flow will replace this path. The community-key
+    // delivery proof is a mock-mode convenience; testnet uses on-chain state.
+    throw new Error(
+      'Testnet community-key delivery proof is not wired in this build (M112).',
+    );
+  }
   const commitmentBytes = await commitment(secret);
   const context = 'support|community-key-delivery';
   // Bound to a fixed pseudo id so the nullifier is stable but never collides

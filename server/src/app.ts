@@ -85,6 +85,8 @@ import {
   type SponsorService,
 } from "./cardano/sponsor.js";
 import { formatAda } from "../../scripts/cardano-ping";
+import { createAnchorHooks, type AnchorHooks } from "./cardano/anchorHooks.js";
+import { reconcileAnchors } from "./cardano/reconcile.js";
 
 const otpRequestSchema = z.object({ email: z.string().email() });
 const otpVerifySchema = z.object({
@@ -218,6 +220,7 @@ export const buildApp = async (
   blobDir?: string,
   complaintLedger?: ComplaintLedger,
   sponsorService?: SponsorService,
+  anchorHooks?: AnchorHooks,
 ): Promise<FastifyInstance> => {
   let mailer: Mailer = createMailer(config);
   let resolvedBlobDir = resolveBlobDir(blobDir);
@@ -249,6 +252,7 @@ export const buildApp = async (
   );
   const complaints = complaintLedger ?? new MockLedger(db, { publish });
   const enrollmentProof = requireEnrollmentProof(complaints);
+  const anchors = anchorHooks ?? createAnchorHooks(null);
   // Midnight relay (M109): balances fees with the sponsor wallet and submits
   // student-proven transactions. Reports 503 until the testnet is configured.
   const relay = new MidnightRelayService({
@@ -334,11 +338,106 @@ export const buildApp = async (
     done();
   });
 
-  app.get("/api/health", () => ({
-    ok: true,
-    mode: config.CHAIN_MODE,
-    devLogin: process.env.DEV_LOGIN === "true",
-  }));
+  const midnightConfigured =
+    config.CHAIN_MODE === 'testnet' &&
+    typeof config.MIDNIGHT_INDEXER_URL === 'string' &&
+    config.MIDNIGHT_INDEXER_URL.trim() !== '' &&
+    typeof config.MIDNIGHT_NODE_URL === 'string' &&
+    config.MIDNIGHT_NODE_URL.trim() !== '' &&
+    typeof config.MIDNIGHT_CONTRACT_ADDRESS === 'string' &&
+    config.MIDNIGHT_CONTRACT_ADDRESS.trim() !== '';
+
+  const checkMidnightIndexer = async (): Promise<{ status: string }> => {
+    if (config.CHAIN_MODE !== 'testnet') {
+      return { status: 'disabled' };
+    }
+    const url = config.MIDNIGHT_INDEXER_URL?.trim();
+    if (!url) return { status: 'unconfigured' };
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query: '{ __typename }' }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      return { status: res.ok ? 'ok' : 'error' };
+    } catch {
+      return { status: 'error' };
+    }
+  };
+
+  app.get('/api/health', async () => {
+    let cardanoProviderStatus = 'unconfigured';
+    let cardanoSponsorBalance: { lovelace: string; ada: string } | null = null;
+    if (sponsor) {
+      try {
+        const lovelace = await sponsor.getBalance();
+        cardanoProviderStatus = 'ok';
+        cardanoSponsorBalance = { lovelace, ada: formatAda(lovelace) };
+      } catch {
+        cardanoProviderStatus = 'error';
+      }
+    }
+
+    const midnightIndexer = await checkMidnightIndexer();
+    return {
+      ok: true,
+      mode: config.CHAIN_MODE,
+      devLogin: process.env.DEV_LOGIN === 'true',
+      midnight: {
+        mode: config.CHAIN_MODE,
+        configured: midnightConfigured,
+        indexer: midnightIndexer,
+        node: {
+          status:
+            config.CHAIN_MODE !== 'testnet'
+              ? 'disabled'
+              : config.MIDNIGHT_NODE_URL?.trim()
+                ? 'configured'
+                : 'unconfigured',
+        },
+        proofServer: {
+          status:
+            config.CHAIN_MODE !== 'testnet'
+              ? 'disabled'
+              : config.PROOF_SERVER_URL?.trim()
+                ? 'configured'
+                : 'unconfigured',
+        },
+        contractAddress:
+          typeof config.MIDNIGHT_CONTRACT_ADDRESS === 'string' &&
+          config.MIDNIGHT_CONTRACT_ADDRESS.trim() !== ''
+            ? config.MIDNIGHT_CONTRACT_ADDRESS.trim()
+            : null,
+        sponsor: {
+          status:
+            config.MIDNIGHT_SPONSOR_SEED?.trim()
+              ? 'configured'
+              : 'unconfigured',
+          // Balance is not queried here (no live Midnight wallet wiring in M111).
+          balance: null,
+        },
+      },
+      cardano: {
+        provider: {
+          status: cardanoProviderStatus,
+          network: config.CARDANO_NETWORK ?? null,
+        },
+        sponsor: {
+          configured: sponsor !== null,
+          address: sponsor?.address ?? null,
+          balance: cardanoSponsorBalance,
+        },
+      },
+      sponsorBalances: {
+        cardano: cardanoSponsorBalance,
+        midnight: null,
+      },
+    };
+  });
 
   app.get("/api/universities", () => {
     return listUniversities(db).map((u) => ({
@@ -909,6 +1008,47 @@ export const buildApp = async (
     return { staff };
   });
 
+  // M113: register a staff authority public key (admin only). The secret stays
+  // in the browser; only the keccak256 public key is stored. In mock mode this
+  // records the key for the demo; real Midnight contract registration is wired
+  // when the testnet authority flow is available.
+  app.put<{ Params: { id: string }; Body: { authorityPublicKey?: string } }>(
+    '/api/admin/staff/:id/authority-key',
+    { preHandler: requireStaff(['admin']) },
+    async (request, reply) => {
+      const id = Number(request.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        reply.code(400);
+        return { error: 'invalid staff id' };
+      }
+      const body = request.body as { authorityPublicKey?: unknown } | null;
+      const key =
+        body && typeof body.authorityPublicKey === 'string'
+          ? body.authorityPublicKey.trim().toLowerCase()
+          : '';
+      if (!/^[0-9a-f]{64}$/.test(key)) {
+        reply.code(400);
+        return { error: 'authorityPublicKey must be a 32-byte hex string' };
+      }
+      const result = db
+        .prepare('UPDATE staff SET authority_public_key = ? WHERE id = ?')
+        .run(key, id);
+      if (result.changes === 0) {
+        reply.code(404);
+        return { error: 'not found' };
+      }
+      return { ok: true, staffId: id, authorityPublicKey: key };
+    },
+  );
+
+  app.get(
+    '/api/admin/reconcile',
+    { preHandler: requireStaff(['admin']) },
+    async () => {
+      return reconcileAnchors(db);
+    },
+  );
+
   // M074: UGC multi-signature actions. Any UGC officer can propose; the action
   // executes only after UGC_ACTION_APPROVALS_REQUIRED distinct officers approve.
   // University staff and unauthenticated callers are refused.
@@ -1057,7 +1197,15 @@ export const buildApp = async (
       }
 
       try {
-        return await complaints.fileComplaint(parsed.data);
+        const result = await complaints.fileComplaint(parsed.data);
+        void anchors
+          .onComplaintFiled({
+            complaintId: result.id,
+            payloadHash: parsed.data.payloadHash,
+            deadlineAt: '',
+          })
+          .catch(() => {});
+        return result;
       } catch (error) {
         return ledgerErrorReply(reply, error);
       }
@@ -1112,7 +1260,7 @@ export const buildApp = async (
             complaintId: request.params.id,
           });
         }
-        return await complaints.updateStatus({
+        const result = await complaints.updateStatus({
           complaintId: request.params.id,
           newStatus: parsed.data.newStatus,
           outcomeHash: parsed.data.outcomeHash,
@@ -1120,6 +1268,22 @@ export const buildApp = async (
           outcomeLocatorUgc: parsed.data.outcomeLocatorUgc,
           ownerRole: staffOwnerRole(staff),
         });
+        const history = await complaints.getHistory({
+          viewerRole: staffOwnerRole(staff) === 'ugc' ? 'ugc' : 'university',
+          universityId: staff.university_id ?? undefined,
+          complaintId: request.params.id,
+        });
+        void anchors
+          .onStatusChanged({
+            complaintId: request.params.id,
+            status: parsed.data.newStatus,
+            historyIndex: Math.max(0, history.entries.length - 1),
+          })
+          .catch(() => {});
+        if (parsed.data.newStatus === 'finished') {
+          void anchors.onFinished({ complaintId: request.params.id }).catch(() => {});
+        }
+        return result;
       } catch (error) {
         return ledgerErrorReply(reply, error);
       }

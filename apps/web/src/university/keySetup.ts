@@ -13,13 +13,18 @@ import { input } from '../ui/input';
 import type { StaffSession } from './auth';
 import {
   clearLoadedRoleKey,
+  generateAndStoreAuthorityKey,
   generateAndStoreRoleKey,
+  getLoadedAuthorityKey,
   getLoadedRoleKey,
+  hasStoredAuthorityBackup,
   hasStoredBackup,
   publicKeyFingerprint,
+  registerAuthorityPublicKey,
   registerPublicKey,
   staffKeyStorage,
   unlockBackupBlob,
+  unlockStoredAuthorityBackup,
   unlockStoredBackup,
   type LoadedRoleKey,
 } from './staffKeys';
@@ -72,6 +77,106 @@ export const renderKeySetup = async (
     return;
   }
   renderSetupState(section, session);
+};
+
+
+const renderAuthoritySection = async (
+  container: HTMLElement,
+  session: StaffSession,
+): Promise<void> => {
+  const universityId = session.staff.universityId ?? '';
+  const staffId = session.staff.id;
+  const storage = staffKeyStorage();
+  const existing = getLoadedAuthorityKey();
+  const stored = existing?.staffId === staffId || await hasStoredAuthorityBackup(storage, universityId, staffId);
+
+  const statusText = document.createElement('p');
+  statusText.className = 'text-sm text-slate-600';
+  const keyBox = document.createElement('p');
+  keyBox.className = 'font-mono text-xs break-all text-slate-700';
+  const error = errorParagraph();
+  const pass = input({ id: 'authority-passphrase', label: 'Passphrase', type: 'password', placeholder: 'passphrase for authority key backup' });
+
+  const showKey = (publicKeyHex: string): void => {
+    statusText.textContent = session.staff.authorityPublicKey
+      ? 'Authority public key is registered for this account.'
+      : 'Authority public key (give this to an administrator to register in the contract):';
+    keyBox.textContent = publicKeyHex;
+  };
+
+  if (existing?.staffId === staffId) {
+    showKey(existing.publicKeyHex);
+  } else if (stored) {
+    statusText.textContent = 'An authority key backup exists in this browser. Unlock it with your passphrase.';
+  } else {
+    statusText.textContent = 'No authority key linked yet. Generate one once, save the backup, and give the public key to an administrator to register.';
+  }
+
+  const unlockBtn = button({
+    label: 'Unlock authority key',
+    variant: 'secondary',
+    onClick: () => {
+      const value = pass.querySelector<HTMLInputElement>('#authority-passphrase')?.value ?? '';
+      if (value === '') { showError(error, 'Enter the passphrase.'); return; }
+      unlockBtn.disabled = true;
+      void unlockStoredAuthorityBackup(storage, universityId, staffId, value)
+        .then((k) => { error.classList.add('hidden'); showKey(k.publicKeyHex); unlockBtn.textContent = 'Unlocked'; })
+        .catch((e: unknown) => showError(error, e instanceof Error ? e.message : String(e)))
+        .finally(() => { unlockBtn.disabled = false; });
+    },
+  });
+
+  const generateBtn = button({
+    label: 'Generate authority key',
+    onClick: () => {
+      const value = pass.querySelector<HTMLInputElement>('#authority-passphrase')?.value ?? '';
+      if (value.length < 8) { showError(error, 'Choose a passphrase with at least 8 characters.'); return; }
+      generateBtn.disabled = true;
+      void generateAndStoreAuthorityKey(storage, universityId, staffId, value)
+        .then(({ backupJson, publicKeyHex }) => {
+          error.classList.add('hidden');
+          const blobUrl = URL.createObjectURL(new Blob([backupJson], { type: 'application/json' }));
+          const link = document.createElement('a');
+          link.href = blobUrl;
+          link.download = `usafe-authority-${universityId}-${staffId}.json`;
+          link.click();
+          URL.revokeObjectURL(blobUrl);
+          showKey(publicKeyHex);
+          generateBtn.replaceWith(successNote('Authority key generated. Backup downloaded.'));
+        })
+        .catch((e: unknown) => showError(error, e instanceof Error ? e.message : String(e)))
+        .finally(() => { generateBtn.disabled = false; });
+    },
+  });
+
+  const adminNote = document.createElement('p');
+  adminNote.className = 'text-xs text-slate-500';
+  adminNote.textContent = 'An administrator registers this public key in the contract (or in mock mode, on the server). The secret never leaves this browser.';
+
+  const actions = document.createElement('div');
+  actions.className = 'flex flex-wrap gap-2';
+  if (stored && !existing) actions.append(unlockBtn);
+  if (!stored) actions.append(generateBtn);
+
+  // Admin can self-register (mock/demo convenience) when the key is loaded.
+  if (session.staff.role === 'admin') {
+    const regBtn = button({
+      label: 'Register my authority key (admin)',
+      variant: 'secondary',
+      onClick: () => {
+        const loaded = getLoadedAuthorityKey();
+        if (!loaded) { showError(error, 'Unlock or generate your authority key first.'); return; }
+        regBtn.disabled = true;
+        void registerAuthorityPublicKey(session.token, staffId, loaded.publicKeyHex)
+          .then(() => { error.classList.add('hidden'); regBtn.replaceWith(successNote('Authority public key registered.')); })
+          .catch((e: unknown) => showError(error, e instanceof Error ? e.message : String(e)))
+          .finally(() => { regBtn.disabled = false; });
+      },
+    });
+    actions.append(regBtn);
+  }
+
+  container.append(card('Authority key (Midnight)', statusText, keyBox, pass, actions, adminNote, error));
 };
 
 const renderLoadedState = (
@@ -144,6 +249,7 @@ const renderLoadedState = (
     error,
   );
   section.replaceChildren(status);
+  void renderAuthoritySection(section, session);
 };
 
 const successNote = (message: string): HTMLParagraphElement => {

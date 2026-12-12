@@ -855,3 +855,52 @@ fixing agent did not commit anything; all changes are left for human review.
 - M094: per university mint builds `registerUniversity` (M091) with `universityId` = UTF-8 id hex, `nameHash` = plain SHA-256 hex of the university name (`node:crypto`, never the plain name on chain), `enrollmentCeiling` from the DB row or `1000000` default when missing/zero, and `registrarAddress` = sponsor address for the demo (real registrar wallets are later work). The multisig witness UTxO is funded by sending 5 ADA from the sponsor to the multisig address when none exists. Mint signing: two officer wallets sign with `signTx(tx, true)` (partial vkey witnesses) then the sponsor co-signs with `signTx(tx, true)` as fee payer, then `submitTx`; the tx hash is recorded into `deployments/preprod.json` immediately after submit before confirmation waiting. Re-runs skip any university with a recorded `mintTxHash` and skip an existing funded multisig UTxO.
 - M094: the script writes planned university records (null `mintTxHash`) and script bindings into `deployments/preprod.json` via targeted merge (existing keys preserved). Live minting is skipped with a clear message when `SPONSOR_MNEMONIC` is not configured; offline pure-logic tests cover planning, merge, idempotent re-run, dev/public hash mismatch rejection, and secret-field absence.
 - M094: `cardano:smoke` (Human test 8, roadmap steps 6-7) is not assigned to any M-number; it is intentionally not built here.
+- M111: `createLedger()` lives in `@usafe/chain` and returns `MockLedger` for
+  `mode: 'mock'` (db + publish) or `MidnightLedger` for `mode: 'testnet'`
+  (Midnight node/indexer/proof/contract config). `server/src/index.ts` selects
+  the mode from `CHAIN_MODE`; mock-only DB escalation is started only in mock
+  mode because it mutates `ml_*` tables. `/api/health` reports `mode`,
+  `midnight` (configured/indexer/node/proofServer/contract/sponsor config),
+  `cardano` (provider status + sponsor address/balance when configured) and
+  `sponsorBalances`. Midnight indexer status is a 3 s GraphQL `__typename`
+  probe when configured; Midnight sponsor balance is `null` until a live
+  Midnight wallet balance path is wired. The shared web frame banner shows
+  `MOCK MODE: anonymity is simulated` or `TESTNET: connected to real chains`
+  based on `/api/health`.
+- M112: the student portal reads chain mode from `/api/health` (cached) and
+  calls `setHashAdapter(MidnightHashAdapter)` before computing any commitment in
+  testnet mode; mock mode uses `Sha256Adapter`. `buildSupportProof` /
+  `buildFileProof` dispatch by mode. The testnet dispatch is a single hook
+  point (`apps/web/src/student/proofTestnet.ts`) for the M109 browser proving
+  flow (proof server + relay submit). Browser Midnight SDK proving is not wired
+  in this environment (no funded testnet / no browser SDK integration), so the
+  testnet hook fails with a clear message while mock mode remains unchanged.
+  Students enrolled in mock mode are NOT migrated to testnet: their commitments
+  were computed with SHA-256 and their receipts/roots belong to the mock DB, so
+  they must re-enroll on a fresh testnet deployment.
+- M113: a Midnight authority secret is a random 32-byte value generated in the
+  browser; its public key is `keccak256(secret)` (Compact runtime, matching the
+  M100 authority circuit). The secret is stored only as a passphrase-encrypted
+  SecureStore backup (`authorityKeyBackup:*`) in IndexedDB; the server stores
+  only the 32-byte hex public key on `staff.authority_public_key` via
+  `PUT /api/admin/staff/:id/authority-key` (admin-only). University/UGC key
+  setup pages expose the one-time "Authority key (Midnight)" link/generate
+  flow. Real on-chain registration/calls remain blocked by unfunded Midnight
+  testnet wiring; mock-mode role enforcement remains the source of status
+  permissions.
+- M114: filing and status routes enqueue domain-separated anchor hashes via
+  `createAnchorHooks` + `createAnchorRepository` (M093). On-chain deadline UTxO
+  lock and markOverdue/closeDeadline transactions are not submitted here because
+  they require deployed Cardano scripts, a funded sponsor, and live UTxO
+  selection; the hook points exist and are no-ops when unconfigured.
+- M115: reconciliation computes expected filing/status anchor hashes from
+  `ml_complaints` and `ml_history` (rowid order) and compares them to the
+  `anchors` table. It reports missing, delayed (>5 min, not confirmed), and
+  mismatching anchor rows; it never auto-fixes. Runs every 5 minutes in the
+  server and on demand via `npm run reconcile` / `GET /api/admin/reconcile`.
+- M093 repair: removed fake anchor UTxO/zero-confirmation wiring from server
+  startup. Anchor worker now fetches real sponsor UTxOs via
+  `SponsorService.getUtxos()` and checks confirmations via
+  `SponsorService.getConfirmations()` (best-effort provider `fetchTxInfo`,
+  falls back to 0). Live anchor confirmation still requires funded preprod
+  sponsor and a provider that reports tx confirmations.

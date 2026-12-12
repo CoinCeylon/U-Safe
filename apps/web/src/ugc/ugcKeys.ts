@@ -4,7 +4,11 @@
 import {
   IndexedDbStorage,
   SecureStore,
+  authorityPublicKey,
+  fromHex,
+  generateAuthoritySecret,
   importPrivateKeyJwk,
+  toHex,
   type StorageBackend,
 } from '@usafe/crypto';
 
@@ -85,4 +89,67 @@ export const unlockStoredUgcBackup = async (
     throw new Error('No shared UGC key backup is stored in this browser.');
   }
   return importUgcBackup(backupJson, passphrase, storage);
+};
+
+
+// ---------------------------------------------------------------------------
+// Midnight authority key (M113) for a UGC officer.
+// ---------------------------------------------------------------------------
+
+export interface LoadedUgcAuthorityKey {
+  staffId: number;
+  publicKeyHex: string;
+  secretHex: string;
+}
+
+const authorityBackupKey = (staffId: number): string => `authorityKeyBackup:ugc:${staffId}`;
+let loadedUgcAuthorityKey: LoadedUgcAuthorityKey | null = null;
+export const getLoadedUgcAuthorityKey = (): LoadedUgcAuthorityKey | null => loadedUgcAuthorityKey;
+export const clearLoadedUgcAuthorityKey = (): void => { loadedUgcAuthorityKey = null; };
+
+export const hasStoredUgcAuthorityBackup = async (
+  storage: StorageBackend,
+  staffId: number,
+): Promise<boolean> => (await storage.getItem(authorityBackupKey(staffId))) !== null;
+
+export const generateAndStoreUgcAuthorityKey = async (
+  storage: StorageBackend,
+  staffId: number,
+  passphrase: string,
+): Promise<{ backupJson: string; publicKeyHex: string }> => {
+  const secret = generateAuthoritySecret();
+  const publicKeyHex = toHex(authorityPublicKey(secret));
+  const secretHex = toHex(secret);
+  const backupJson = await SecureStore.exportBackup(
+    { role: 'ugc-authority', staffId: String(staffId), secretHex, publicKeyHex },
+    passphrase,
+  );
+  await storage.setItem(authorityBackupKey(staffId), backupJson);
+  loadedUgcAuthorityKey = { staffId, publicKeyHex, secretHex };
+  return { backupJson, publicKeyHex };
+};
+
+export const unlockStoredUgcAuthorityBackup = async (
+  storage: StorageBackend,
+  staffId: number,
+  passphrase: string,
+): Promise<LoadedUgcAuthorityKey> => {
+  const backupJson = await storage.getItem(authorityBackupKey(staffId));
+  if (backupJson === null) {
+    throw new Error('No stored authority key backup was found for this account.');
+  }
+  let keys: Record<string, string>;
+  try {
+    keys = await SecureStore.importBackup(backupJson, passphrase);
+  } catch {
+    throw new Error('Wrong passphrase or damaged authority key backup.');
+  }
+  if (keys.role !== 'ugc-authority' || typeof keys.secretHex !== 'string') {
+    throw new Error('The backup file does not contain an authority key.');
+  }
+  const secret = fromHex(keys.secretHex);
+  if (secret.length !== 32) throw new Error('The authority secret must be 32 bytes.');
+  const publicKeyHex = toHex(authorityPublicKey(secret));
+  loadedUgcAuthorityKey = { staffId, publicKeyHex, secretHex: toHex(secret) };
+  return loadedUgcAuthorityKey;
 };
