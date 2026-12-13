@@ -107,7 +107,7 @@ export const renderDashboard = async (
   let notificationCount = 0;
   const notificationBadge = document.createElement("span");
   notificationBadge.className =
-    "rounded-full bg-danger px-2 py-0.5 text-xs font-semibold text-white";
+    "rounded-full bg-danger px-2 py-0.5 text-xs font-semibold text-crust";
   notificationBadge.textContent = "0";
   notificationBadge.hidden = true;
   notificationBadge.setAttribute(
@@ -155,7 +155,7 @@ export const renderDashboard = async (
   liveStatus.textContent = "Connecting to live updates…";
   const alertControls = document.createElement("div");
   alertControls.className =
-    "flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3";
+    "flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-surface p-3";
   const alertTitle = document.createElement("span");
   alertTitle.className = "text-sm font-medium text-slate-700";
   alertTitle.textContent = "Alerts";
@@ -398,7 +398,7 @@ const renderTable = (
   head.append(headRow);
 
   const body = document.createElement("tbody");
-  body.className = "divide-y divide-slate-100 bg-white text-slate-700";
+  body.className = "divide-y divide-slate-200 bg-surface text-slate-700";
 
   for (const complaint of rows) {
     body.append(renderRow(complaint, now));

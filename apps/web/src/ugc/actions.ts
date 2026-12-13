@@ -233,7 +233,7 @@ export const renderUgcActions = async (
   const actionCard = (action: UgcActionView): HTMLElement => {
     const article = document.createElement('article');
     article.className =
-      'rounded-lg border border-slate-200 bg-white p-4 shadow-sm';
+      'rounded-lg border border-slate-200 bg-surface p-4 shadow-sm';
 
     const header = document.createElement('div');
     header.className = 'flex flex-wrap items-start justify-between gap-2';

@@ -196,7 +196,7 @@ function receiptCard(
   reopenedBadges: Map<string, HTMLElement>,
 ): HTMLElement {
   const card = document.createElement("article");
-  card.className = "rounded-lg border border-slate-200 bg-white p-4";
+  card.className = "rounded-lg border border-slate-200 bg-surface p-4";
 
   const heading = document.createElement("h3");
   heading.className = "text-sm font-semibold text-slate-900";
@@ -338,7 +338,7 @@ function unlockPrompt(outlet: HTMLElement): HTMLElement {
   const unlock = document.createElement("button");
   unlock.type = "button";
   unlock.className =
-    "rounded-md border border-primary bg-primary px-4 py-2 text-sm font-medium text-white";
+    "rounded-md border border-primary bg-primary px-4 py-2 text-sm font-medium text-crust";
   unlock.textContent = "Unlock student secret";
   unlock.addEventListener("click", () => {
     void (async () => {

@@ -38,9 +38,9 @@ export interface NationalSummary {
 }
 
 export const STATUS_COLORS = {
-  notStarted: '#b45309',
-  pendingInvestigation: '#0f766e',
-  finished: '#15803d',
+  notStarted: '#f9e2af',
+  pendingInvestigation: '#89b4fa',
+  finished: '#a6e3a1',
 } as const;
 
 export const STATUS_LABELS = {
@@ -106,7 +106,7 @@ export const protectedCountLabel = (count: number | null): string =>
 const statCard = (label: string, value: string): HTMLDivElement => {
   const element = document.createElement('div');
   element.className =
-    'rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm';
+    'rounded-lg border border-slate-200 bg-surface px-3 py-2 shadow-sm';
   const valueElement = document.createElement('p');
   valueElement.className = 'text-xl font-semibold text-slate-900';
   valueElement.textContent = value;
@@ -206,7 +206,7 @@ const universityTable = (universities: UniversityRow[]): HTMLElement => {
   head.append(headRow);
 
   const body = document.createElement('tbody');
-  body.className = 'divide-y divide-slate-100 bg-white text-slate-700';
+  body.className = 'divide-y divide-slate-200 bg-surface text-slate-700';
   for (const university of universities) {
     const row = document.createElement('tr');
     const name = document.createElement('td');

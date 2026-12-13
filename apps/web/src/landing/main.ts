@@ -1,7 +1,6 @@
 import '../styles/app.css';
 import { createFrame } from '../ui/frame';
 import { createRouter } from '../lib/router';
-import { button } from '../ui/button';
 
 const root = document.querySelector<HTMLDivElement>('#app');
 if (!root) {
@@ -20,6 +19,30 @@ root.append(portalFrame.element);
 
 const router = createRouter(portalFrame.content);
 
+const portals = [
+  {
+    label: 'Student Portal',
+    path: '/student/index.html',
+    mark: 'S',
+    description:
+      'File a complaint, support other students, and track your own cases.',
+  },
+  {
+    label: 'University Portal',
+    path: '/university/index.html',
+    mark: 'U',
+    description:
+      'Manage complaints, update case status, and review evidence.',
+  },
+  {
+    label: 'UGC Portal',
+    path: '/ugc/index.html',
+    mark: 'G',
+    description:
+      'National overview, reopen cases, and add notes across universities.',
+  },
+];
+
 // ---------------------------------------------------------------------------
 // Mock-mode banner
 // ---------------------------------------------------------------------------
@@ -32,95 +55,100 @@ const router = createRouter(portalFrame.content);
 // ---------------------------------------------------------------------------
 router.register('/', () => {
   const section = document.createElement('section');
-  section.className = 'flex flex-col gap-5 max-w-2xl mx-auto';
+  section.className = 'mx-auto flex w-full max-w-5xl flex-col gap-10 py-4 sm:py-8';
+
+  const hero = document.createElement('div');
+  hero.className =
+    'flex flex-col gap-5 rounded-2xl border border-slate-200 bg-surface p-6 shadow-sm sm:p-10';
+
+  const eyebrow = document.createElement('span');
+  eyebrow.className =
+    'inline-flex w-fit items-center rounded-full bg-primary-light px-3 py-1 text-xs font-semibold uppercase tracking-wide text-primary-dark';
+  eyebrow.textContent = 'Anonymous · Student-first';
 
   const heading = document.createElement('h1');
-  heading.className = 'text-2xl font-semibold text-slate-900';
-  heading.textContent = 'U-Safe';
-  section.append(heading);
+  heading.className =
+    'max-w-2xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl';
+  heading.textContent = 'File a complaint without revealing who you are.';
 
   const intro = document.createElement('p');
-  intro.className = 'text-slate-600 leading-relaxed';
+  intro.className = 'max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg';
   intro.textContent =
     'U-Safe helps students file anonymous ragging complaints at their university. Your identity is never stored together with your complaint. Choose a portal below to get started.';
-  section.append(intro);
 
-  const health = document.createElement('p');
-  health.className = 'text-xs text-slate-500';
+  const status = document.createElement('div');
+  status.className = 'flex items-center gap-2 text-xs font-medium text-slate-500';
+  const statusDot = document.createElement('span');
+  statusDot.className = 'h-2 w-2 rounded-full bg-slate-300';
+  const health = document.createElement('span');
   health.textContent = 'Checking server status…';
-  section.append(health);
+  status.append(statusDot, health);
+
   void fetch('/api/health')
     .then(async (response) => {
       if (!response.ok) {
         throw new Error(`health ${response.status}`);
       }
       const data = (await response.json()) as { ok?: boolean; mode?: string };
+      const online = data.ok === true;
+      statusDot.className = `h-2 w-2 rounded-full ${online ? 'bg-success' : 'bg-danger'}`;
       health.textContent =
-        `Server: ${data.ok === true ? 'online' : 'unavailable'} · ` +
+        `Server: ${online ? 'online' : 'unavailable'} · ` +
         `mode: ${typeof data.mode === 'string' ? data.mode : 'unknown'}`;
     })
     .catch(() => {
+      statusDot.className = 'h-2 w-2 rounded-full bg-danger';
       health.textContent = 'Server status unavailable.';
     });
 
-  const portals = [
-    {
-      label: 'Student Portal',
-      path: '/student/index.html',
-      description:
-        'File a complaint, support other students, and track your own cases.',
-    },
-    {
-      label: 'University Portal',
-      path: '/university/index.html',
-      description:
-        'Manage complaints, update case status, and review evidence.',
-    },
-    {
-      label: 'UGC Portal',
-      path: '/ugc/index.html',
-      description:
-        'National overview, reopen cases, and add notes across universities.',
-    },
-  ];
+  hero.append(eyebrow, heading, intro, status);
 
+  const portalsSection = document.createElement('section');
+  portalsSection.className = 'flex flex-col gap-5';
+
+  const portalsHeading = document.createElement('div');
+  portalsHeading.className = 'flex flex-col gap-1';
   const heading2 = document.createElement('h2');
-  heading2.className = 'text-lg font-semibold text-slate-900 mt-6';
+  heading2.className = 'text-xl font-semibold tracking-tight text-slate-900';
   heading2.textContent = 'Choose a portal';
-  section.append(heading2);
+  const headingText = document.createElement('p');
+  headingText.className = 'text-sm text-slate-600';
+  headingText.textContent = 'Each portal is built for a different role in the process.';
+  portalsHeading.append(heading2, headingText);
 
   const grid = document.createElement('div');
-  grid.className = 'grid gap-3 sm:grid-cols-1 md:grid-cols-3';
+  grid.className = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3';
 
-  for (const p of portals) {
-    const card = document.createElement('div');
+  for (const portal of portals) {
+    const card = document.createElement('a');
+    card.href = portal.path;
     card.className =
-      'rounded-lg border border-slate-200 bg-white p-5 hover:border-primary hover:shadow-sm transition';
+      'group flex flex-col gap-3 rounded-xl border border-slate-200 bg-surface p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md';
 
-    const link = document.createElement('a');
-    link.href = p.path;
-    link.className = 'block w-full';
-    link.addEventListener('click', () => {
-      // Full-page navigation to the portal entry page.
-      window.location.href = p.path;
-    });
+    const mark = document.createElement('span');
+    mark.className =
+      'flex h-10 w-10 items-center justify-center rounded-lg bg-primary-light text-sm font-bold text-primary-dark';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = portal.mark;
 
-    const btn = button({
-      label: p.label,
-      variant: 'primary',
-    });
-    btn.className = 'w-full justify-start text-base';
+    const title = document.createElement('h3');
+    title.className = 'text-base font-semibold text-slate-900';
+    title.textContent = portal.label;
 
-    const desc = document.createElement('p');
-    desc.className = 'mt-3 text-sm text-slate-600';
-    desc.textContent = p.description;
+    const description = document.createElement('p');
+    description.className = 'flex-1 text-sm leading-relaxed text-slate-600';
+    description.textContent = portal.description;
 
-    link.append(btn, desc);
-    card.append(link);
+    const open = document.createElement('span');
+    open.className = 'inline-flex items-center gap-1 text-sm font-semibold text-primary';
+    open.textContent = 'Open portal →';
+
+    card.append(mark, title, description, open);
     grid.append(card);
   }
 
-  section.append(grid);
+  portalsSection.append(portalsHeading, grid);
+  section.append(hero, portalsSection);
   return section;
 });
 
@@ -129,18 +157,24 @@ router.register('/', () => {
 // ---------------------------------------------------------------------------
 router.register('/about', () => {
   const section = document.createElement('section');
-  section.className = 'flex flex-col gap-2 max-w-2xl mx-auto';
+  section.className =
+    'mx-auto flex w-full max-w-3xl flex-col gap-4 rounded-2xl border border-slate-200 bg-surface p-6 shadow-sm sm:p-8';
 
   const heading = document.createElement('h2');
-  heading.className = 'text-xl font-semibold text-slate-900';
+  heading.className = 'text-2xl font-bold tracking-tight text-slate-900';
   heading.textContent = 'About';
-  section.append(heading);
 
-  const text = document.createElement('p');
-  text.className = 'text-sm text-slate-600 leading-relaxed';
-  text.textContent =
-    'U-Safe is an anonymous ragging complaint system for universities. Complaints, evidence and identities are protected. The server never sees your email together with your commitment.';
-  section.append(heading, text);
+  const intro = document.createElement('p');
+  intro.className = 'text-base leading-relaxed text-slate-600';
+  intro.textContent =
+    'U-Safe is an anonymous ragging complaint system for universities. Complaints, evidence and identities are protected.';
+
+  const detail = document.createElement('p');
+  detail.className = 'text-sm leading-relaxed text-slate-600';
+  detail.textContent =
+    'The server never sees your email together with your commitment, so a filed complaint cannot be traced back to you.';
+
+  section.append(heading, intro, detail);
   return section;
 });
 
