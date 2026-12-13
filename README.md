@@ -405,10 +405,14 @@ Visit <http://localhost:5173>. Choose Student, University or UGC. The landing pa
 7. Open **My complaints** to see local receipts and re-download your own evidence.
 
 <!-- Illustrative image: student reporting workflow (public/reporting-workflow.png). Replace with a real screenshot. -->
-![U-Safe student reporting workflow](public/reporting-workflow.png)
+![U-Safe student reporting workflow](public/step2.png)
+![U-Safe student reporting workflow](public/step3.png)
+![U-Safe student reporting workflow](public/step4.png)
+![U-Safe student reporting workflow](public/step5.png)
+![U-Safe student reporting workflow](public/step6.png)
+![U-Safe student reporting workflow](public/step7.png)
 
-<!-- Illustrative image: complaint submission screen (public/report-submission.png). Replace with a real screenshot. -->
-![U-Safe complaint submission screen](public/report-submission.png)
+
 
 ### 3. University journey
 
@@ -421,7 +425,9 @@ Visit <http://localhost:5173>. Choose Student, University or UGC. The landing pa
 7. Use the registrar tools to test academic-year rollover or a wallet-loss re-issue.
 
 <!-- Illustrative image: university complaints dashboard (public/university-dashboard.png). Replace with a real screenshot. -->
-![U-Safe university dashboard](public/university-dashboard.png)
+![U-Safe university dashboard](public/unistep1.png)
+![U-Safe university dashboard](public/unistep2.png)
+
 
 ### 4. UGC journey
 
@@ -430,6 +436,10 @@ Visit <http://localhost:5173>. Choose Student, University or UGC. The landing pa
 3. Propose a university registration, then sign in as a second officer and approve it. A single officer’s approval does not execute the action.
 4. Open the national summary dashboard and review counts, overdue cases and the per-university table.
 5. Open a complaint, reopen it or add a note, and finish a staff-involved case as the UGC.
+
+![Ugc](public/ugc1.png)
+![Ugc](public/ugc2.png)
+
 
 > The mock multi-signature flow uses HMAC approvals. Real Cardano wallet signatures are planned and are not part of the current build.
 
