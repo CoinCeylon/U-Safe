@@ -45,7 +45,7 @@ export const communityKeyGate = (
       fileInput.type = 'file';
       fileInput.accept = 'application/json,.json';
       fileInput.className =
-        'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1 file:text-sm';
+        'w-full rounded-md border border-slate-300 bg-surface px-3 py-2 text-sm text-slate-900 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1 file:text-sm';
       const fileWrap = document.createElement('div');
       fileWrap.className =
         'flex w-full flex-col gap-1 text-sm font-medium text-slate-700';

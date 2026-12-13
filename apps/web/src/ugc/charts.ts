@@ -22,7 +22,7 @@ export interface BarGeometryItem {
   value: number;
 }
 
-export const BAR_COLOR = '#0f766e';
+export const BAR_COLOR = '#cba6f7';
 
 export interface BarChartOptions {
   width?: number;
@@ -97,11 +97,11 @@ export const barChartSvg = (
         `height="${bar.height}" rx="2" fill="${bar.color}" role="img" ` +
         `aria-label="${escapeSvgText(`${bar.label}: ${bar.value}`)}"></rect>`,
       `<text x="${bar.x + bar.width / 2}" y="${Math.max(bar.y - 4, 10)}" ` +
-        `text-anchor="middle" font-size="11" fill="#334155">${escapeSvgText(
+        `text-anchor="middle" font-size="11" fill="#a6adc8">${escapeSvgText(
           String(bar.value),
         )}</text>`,
       `<text x="${bar.x + bar.width / 2}" y="${opts.height - 6}" ` +
-        `text-anchor="middle" font-size="10" fill="#334155">${escapeSvgText(
+        `text-anchor="middle" font-size="10" fill="#a6adc8">${escapeSvgText(
           truncateLabel(bar.label),
         )}</text>`,
     );

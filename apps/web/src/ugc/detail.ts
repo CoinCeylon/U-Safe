@@ -756,7 +756,7 @@ const renderEvidence = (
   for (const entry of evidence) {
     const item = document.createElement("div");
     item.className =
-      "rounded-lg border border-slate-200 bg-white p-4 shadow-sm flex flex-col gap-2";
+      "rounded-lg border border-slate-200 bg-surface p-4 shadow-sm flex flex-col gap-2";
     list.append(item);
     renderEvidenceItem(item, entry, privateKey);
   }
@@ -850,7 +850,7 @@ const fileView = (
   link.href = url;
   link.download = entry.name;
   link.className =
-    "inline-flex w-fit rounded-md border border-primary bg-white px-3 py-2 text-sm font-medium text-primary hover:bg-primary-light";
+    "inline-flex w-fit rounded-md border border-primary bg-surface px-3 py-2 text-sm font-medium text-primary hover:bg-primary-light";
   link.textContent = "Download file";
   return link;
 };

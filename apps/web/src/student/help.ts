@@ -67,7 +67,7 @@ export function renderHelpPage(outlet: HTMLElement): void {
 
   // ---- Helplines ----
   const helplinesBox = document.createElement('div');
-  helplinesBox.className = 'rounded-lg border border-slate-200 bg-white p-4';
+  helplinesBox.className = 'rounded-lg border border-slate-200 bg-surface p-4';
   const helplinesHeading = document.createElement('h3');
   helplinesHeading.className = 'text-sm font-semibold text-slate-900';
   helplinesHeading.textContent = 'Helplines';
@@ -107,7 +107,7 @@ export function renderHelpPage(outlet: HTMLElement): void {
   // ---- Anonymity ----
   const anonymity = callout(
     'How your anonymity works',
-    'border border-primary-light bg-primary-light text-primary-dark',
+    'border border-primary/30 bg-primary-light text-primary-dark',
   );
   bulletList(anonymity.box, [
     'You never log in. Every action carries only a cryptographic proof that you are enrolled.',
@@ -122,7 +122,7 @@ export function renderHelpPage(outlet: HTMLElement): void {
 
   // ---- After filing ----
   const after = document.createElement('div');
-  after.className = 'rounded-lg border border-slate-200 bg-white p-4';
+  after.className = 'rounded-lg border border-slate-200 bg-surface p-4';
   const afterHeading = document.createElement('h3');
   afterHeading.className = 'text-sm font-semibold text-slate-900';
   afterHeading.textContent = 'What happens after you file';

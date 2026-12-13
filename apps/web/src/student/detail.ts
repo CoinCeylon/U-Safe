@@ -146,7 +146,7 @@ export async function renderDetail(
     container.className = "flex flex-col gap-4 max-w-xl mx-auto py-2";
 
     const card = document.createElement("section");
-    card.className = "rounded-lg border border-slate-200 bg-white p-4";
+    card.className = "rounded-lg border border-slate-200 bg-surface p-4";
 
     const heading = document.createElement("h2");
     heading.className = "font-semibold text-slate-900";
@@ -196,7 +196,7 @@ export async function renderDetail(
     }
 
     const timeline = document.createElement("section");
-    timeline.className = "rounded-lg border border-slate-200 bg-white p-4";
+    timeline.className = "rounded-lg border border-slate-200 bg-surface p-4";
     const timelineHeading = document.createElement("h3");
     timelineHeading.className = "font-medium text-slate-900";
     timelineHeading.textContent = "Status timeline";
@@ -221,7 +221,7 @@ export async function renderDetail(
     const supportButton = document.createElement("button");
     supportButton.type = "button";
     supportButton.className =
-      "w-full rounded-md border border-primary bg-primary px-4 py-2 text-sm font-medium text-white transition disabled:cursor-not-allowed disabled:opacity-60";
+      "w-full rounded-md border border-primary bg-primary px-4 py-2 text-sm font-medium text-crust transition disabled:cursor-not-allowed disabled:opacity-60";
     supportButton.textContent = "Checking your support status…";
     supportButton.disabled = true;
 
@@ -400,7 +400,7 @@ function unlockPrompt(outlet: HTMLElement, complaintId: string): HTMLElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className =
-    "rounded-md border border-primary bg-primary px-4 py-2 text-sm font-medium text-white";
+    "rounded-md border border-primary bg-primary px-4 py-2 text-sm font-medium text-crust";
   button.textContent = "Unlock student secret";
   button.addEventListener("click", () => {
     void (async () => {

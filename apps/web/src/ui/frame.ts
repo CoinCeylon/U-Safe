@@ -127,11 +127,11 @@ export function createFrame(input: FrameInput = 'Portal'): PortalFrame {
 
   const header = document.createElement('header');
   header.className =
-    'sticky top-0 z-40 flex items-center gap-3 border-b border-slate-200/80 bg-white/85 px-4 py-3 shadow-sm backdrop-blur sm:px-6 lg:px-8';
+    'sticky top-0 z-40 flex items-center gap-3 border-b border-slate-200/80 bg-surface/85 px-4 py-3 shadow-sm backdrop-blur sm:px-6 lg:px-8';
 
   const brand = document.createElement('span');
   brand.className =
-    'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-sm font-bold text-white shadow-sm';
+    'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-sm font-bold text-crust shadow-sm';
   brand.setAttribute('aria-hidden', 'true');
   brand.textContent = 'U';
 
@@ -153,7 +153,7 @@ export function createFrame(input: FrameInput = 'Portal'): PortalFrame {
 
   const nav = document.createElement('nav');
   nav.className =
-    'w-full border-b border-slate-200 bg-white p-3 md:w-60 md:shrink-0 md:border-b-0 md:border-r md:px-3 md:py-6';
+    'w-full border-b border-slate-200 bg-surface p-3 md:w-60 md:shrink-0 md:border-b-0 md:border-r md:px-3 md:py-6';
   buildNav(nav, options.navItems, options.onNavigate);
 
   const content = document.createElement('main');
@@ -172,7 +172,7 @@ export function createFrame(input: FrameInput = 'Portal'): PortalFrame {
   skipLink.href = '#main-content';
   skipLink.className =
     'sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 ' +
-    'focus:rounded-md focus:bg-primary-dark focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-white';
+    'focus:rounded-md focus:bg-primary-dark focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-crust';
   skipLink.textContent = 'Skip to main content';
   skipLink.addEventListener('click', (event) => {
     event.preventDefault();

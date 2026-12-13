@@ -339,7 +339,7 @@ const renderTable = (
   head.append(headRow);
 
   const body = document.createElement('tbody');
-  body.className = 'divide-y divide-slate-100 bg-white text-slate-700';
+  body.className = 'divide-y divide-slate-200 bg-surface text-slate-700';
 
   for (const complaint of rows) {
     const row = document.createElement('tr');

@@ -140,7 +140,7 @@ export function renderFileComplaintForm(outlet: HTMLElement): void {
   descriptionInput.rows = 5;
   descriptionInput.required = true;
   descriptionInput.className =
-    'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary-light';
+    'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/30';
   descriptionInput.placeholder = 'Describe what happened (minimum 40 characters)';
   form.append(descriptionLabel, descriptionInput);
 
@@ -214,7 +214,7 @@ export function renderFileComplaintForm(outlet: HTMLElement): void {
       const instead = document.createElement('a');
       instead.href = `#/complaint/${encodeURIComponent(complaint.id)}`;
       instead.className =
-        'rounded-md border border-primary bg-white px-3 py-2 text-sm font-medium text-primary hover:bg-primary-light';
+        'rounded-md border border-primary bg-surface px-3 py-2 text-sm font-medium text-primary hover:bg-primary-light';
       instead.textContent = 'Support this one instead';
       row.append(info, instead);
       suggestionsBox.append(row);
@@ -237,7 +237,7 @@ export function renderFileComplaintForm(outlet: HTMLElement): void {
   const categorySelect = document.createElement('select');
   categorySelect.id = 'complaint-category';
   categorySelect.className =
-    'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-primary';
+    'w-full rounded-md border border-slate-300 bg-surface px-3 py-2 text-sm outline-none focus:border-primary';
   for (const category of CATEGORIES) {
     const option = document.createElement('option');
     option.value = category;

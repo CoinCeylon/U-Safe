@@ -191,7 +191,7 @@ export const PRIVACY_NOTICE_LINES = [
 function privacyNotice(): HTMLDivElement {
   const box = document.createElement('div');
   box.className =
-    'rounded-lg border border-primary-light bg-primary-light p-4 text-sm text-primary-dark';
+    'rounded-lg border border-primary/30 bg-primary-light p-4 text-sm text-primary-dark';
 
   const heading = document.createElement('p');
   heading.className = 'font-semibold mb-1';
@@ -427,7 +427,7 @@ function renderStep3(state: WizardState, onChange: WizardChange): HTMLElement {
     passphraseInput.id = 'fake-wallet-passphrase';
     passphraseInput.autocomplete = 'off';
     passphraseInput.className =
-      'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary-light';
+      'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/30';
     passphraseInput.placeholder = 'Type the same passphrase to get the same wallet';
     passphraseInput.addEventListener('input', () => {
       fakePassphrase = passphraseInput.value;

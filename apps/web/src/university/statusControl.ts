@@ -99,7 +99,7 @@ const openDialog = (
 ): { dialog: HTMLDialogElement; footer: HTMLElement } => {
   const dialog = document.createElement('dialog');
   dialog.className =
-    'w-full max-w-md rounded-lg border border-slate-200 bg-white p-0 shadow-xl';
+    'w-full max-w-md rounded-lg border border-slate-200 bg-surface p-0 shadow-xl';
 
   const wrapper = document.createElement('div');
   wrapper.className = 'flex flex-col gap-4 p-4';
@@ -207,7 +207,7 @@ const renderOutcomeForm = (
   textarea.rows = 4;
   textarea.value = initialMessage;
   textarea.className =
-    'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary-light';
+    'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/30';
   textarea.placeholder = `For example: 2 students suspended for one semester (at least ${OUTCOME_MIN_LENGTH} characters)`;
   content.append(label, textarea);
 

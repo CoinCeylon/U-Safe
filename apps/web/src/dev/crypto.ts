@@ -23,7 +23,7 @@ if (!root) {
 // Top-level error banner so JS failures are visible instead of a blank page.
 const errorBanner = document.createElement('div');
 errorBanner.className =
-  'fixed top-0 left-0 right-0 bg-red-500 text-white p-3 z-50 hidden';
+  'fixed top-0 left-0 right-0 bg-red-500 text-crust p-3 z-50 hidden';
 const errorMsg = document.createElement('div');
 errorMsg.className = 'text-sm font-mono break-all';
 errorBanner.append(errorMsg);
@@ -63,7 +63,7 @@ fileInfo.className = 'text-sm text-slate-500 mt-2';
 function step(title: string, content: HTMLElement): HTMLElement {
   const el = document.createElement('div');
   el.className =
-    'p-4 md:p-5 border border-slate-200 border-l-4 border-l-blue-500 bg-white shadow-sm rounded-lg';
+    'p-4 md:p-5 border border-slate-200 border-l-4 border-l-blue-500 bg-surface shadow-sm rounded-lg';
   const h = document.createElement('h3');
   h.className = 'text-lg font-semibold text-slate-800 mb-3';
   h.textContent = title;
@@ -107,7 +107,7 @@ const resultBox = (label: string, initialValue: string): HTMLElement => {
 const btn = (label: string, onClick: () => void | Promise<void>): HTMLButtonElement => {
   const b = document.createElement('button');
   b.className =
-    'px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:pointer-events-none transition';
+    'px-4 py-2 bg-blue-600 text-crust rounded hover:bg-blue-700 disabled:opacity-50 disabled:pointer-events-none transition';
   b.textContent = label;
   b.onclick = async (): Promise<void> => {
     // Without this catch a failed WebCrypto call rejects silently and the
@@ -167,7 +167,7 @@ chooseHeading.className = 'text-lg font-semibold text-slate-800 mb-3';
 chooseHeading.textContent = '1. Choose a file';
 const chooseStep = document.createElement('div');
 chooseStep.className =
-  'p-4 md:p-5 border border-slate-200 border-l-4 border-l-green-500 bg-white shadow-sm rounded-lg';
+  'p-4 md:p-5 border border-slate-200 border-l-4 border-l-green-500 bg-surface shadow-sm rounded-lg';
 chooseStep.append(chooseHeading, fileInput, fileInfo);
 container.append(chooseStep);
 

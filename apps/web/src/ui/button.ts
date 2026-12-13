@@ -9,9 +9,9 @@ export interface ButtonOptions {
 }
 
 const variantClasses: Record<ButtonVariant, string> = {
-  primary: 'bg-primary text-white shadow-sm hover:bg-primary-dark',
-  secondary: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900',
-  danger: 'bg-danger text-white shadow-sm hover:bg-danger/90',
+  primary: 'bg-primary text-crust shadow-sm hover:bg-primary-dark',
+  secondary: 'border border-slate-300 bg-surface text-slate-700 hover:bg-slate-50 hover:text-slate-900',
+  danger: 'bg-danger text-crust shadow-sm hover:bg-danger/90',
 };
 
 export const button = ({

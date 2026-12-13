@@ -343,7 +343,7 @@ const renderSetupState = (
   fileInput.type = 'file';
   fileInput.accept = 'application/json,.json';
   fileInput.className =
-    'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 file:mr-3 file:rounded-md file:border-0 file:bg-primary-light file:px-3 file:py-1 file:text-sm file:text-primary-dark';
+    'w-full rounded-md border border-slate-300 bg-surface px-3 py-2 text-sm text-slate-900 file:mr-3 file:rounded-md file:border-0 file:bg-primary-light file:px-3 file:py-1 file:text-sm file:text-primary-dark';
 
   const importPassphrase = input({
     id: 'import-passphrase',

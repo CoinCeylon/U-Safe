@@ -73,7 +73,7 @@ function statusLabel(status: string): string {
 
 function complaintCard(complaint: OverviewComplaint): HTMLElement {
   const card = document.createElement('article');
-  card.className = 'rounded-lg border border-slate-200 bg-white p-3';
+  card.className = 'rounded-lg border border-slate-200 bg-surface p-3';
   const heading = document.createElement('h3');
   heading.className = 'font-medium text-slate-900';
   heading.textContent = `Complaint ${complaint.id}`;
@@ -132,7 +132,7 @@ export async function renderUniversityComplaintOverview(
   const select = document.createElement('select');
   select.id = 'overview-university';
   select.className =
-    'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm';
+    'w-full rounded-md border border-slate-300 bg-surface px-3 py-2 text-sm';
   const groups = document.createElement('div');
   groups.className = 'flex flex-col gap-4';
   wrapper.append(label, select, groups);

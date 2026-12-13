@@ -10,7 +10,7 @@ export const modal = ({ id, title, content }: ModalOptions): HTMLDialogElement =
   const dialog = document.createElement('dialog');
   dialog.id = id;
   dialog.className =
-    'w-full max-w-md rounded-xl border border-slate-200 bg-white p-0 shadow-xl backdrop:bg-slate-900/40';
+    'w-full max-w-md rounded-xl border border-slate-200 bg-surface p-0 shadow-xl backdrop:bg-black/60';
 
   const wrapper = document.createElement('div');
   wrapper.className = 'flex flex-col gap-4 p-6';

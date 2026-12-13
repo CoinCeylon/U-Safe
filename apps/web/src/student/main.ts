@@ -57,7 +57,7 @@ router.register('/', () => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className =
-      'rounded-md border border-primary bg-primary px-4 py-2 text-sm font-medium text-white';
+      'rounded-md border border-primary bg-primary px-4 py-2 text-sm font-medium text-crust';
     button.textContent = 'Unlock student secret';
     button.addEventListener('click', () => {
       void (async () => {

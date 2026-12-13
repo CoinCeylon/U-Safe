@@ -59,7 +59,7 @@ router.register('/', () => {
 
   const hero = document.createElement('div');
   hero.className =
-    'flex flex-col gap-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-10';
+    'flex flex-col gap-5 rounded-2xl border border-slate-200 bg-surface p-6 shadow-sm sm:p-10';
 
   const eyebrow = document.createElement('span');
   eyebrow.className =
@@ -123,7 +123,7 @@ router.register('/', () => {
     const card = document.createElement('a');
     card.href = portal.path;
     card.className =
-      'group flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md';
+      'group flex flex-col gap-3 rounded-xl border border-slate-200 bg-surface p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md';
 
     const mark = document.createElement('span');
     mark.className =
@@ -158,7 +158,7 @@ router.register('/', () => {
 router.register('/about', () => {
   const section = document.createElement('section');
   section.className =
-    'mx-auto flex w-full max-w-3xl flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8';
+    'mx-auto flex w-full max-w-3xl flex-col gap-4 rounded-2xl border border-slate-200 bg-surface p-6 shadow-sm sm:p-8';
 
   const heading = document.createElement('h2');
   heading.className = 'text-2xl font-bold tracking-tight text-slate-900';

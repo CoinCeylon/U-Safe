@@ -258,7 +258,7 @@ function renderList(
 
   for (const complaint of complaints) {
     const card = document.createElement("article");
-    card.className = "rounded-lg border border-slate-200 bg-white p-4";
+    card.className = "rounded-lg border border-slate-200 bg-surface p-4";
 
     const heading = document.createElement("h3");
     heading.className = "font-medium text-slate-900";
@@ -332,7 +332,7 @@ function selectControl(
 ): HTMLSelectElement {
   const select = document.createElement("select");
   select.className =
-    "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-primary focus:ring-2 focus:ring-primary-light";
+    "w-full rounded-md border border-slate-300 bg-surface px-3 py-2 text-sm text-slate-900 focus:border-primary focus:ring-2 focus:ring-primary/30";
   select.setAttribute("aria-label", label);
   for (const [optionValue, optionLabel] of options) {
     const option = document.createElement("option");
@@ -354,7 +354,7 @@ function unlockPrompt(outlet: HTMLElement): HTMLElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className =
-    "rounded-md border border-primary bg-primary px-4 py-2 text-sm font-medium text-white";
+    "rounded-md border border-primary bg-primary px-4 py-2 text-sm font-medium text-crust";
   button.textContent = "Unlock student secret";
   button.addEventListener("click", () => {
     void (async () => {
