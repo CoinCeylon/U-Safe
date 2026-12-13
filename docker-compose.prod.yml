@@ -1,5 +1,9 @@
 name: usafe-prod
 
+# The proof server has one definition (with its healthcheck) under infra/.
+include:
+  - infra/proof-server/docker-compose.yml
+
 services:
   server:
     build:
@@ -14,13 +18,14 @@ services:
       HOST: 0.0.0.0
       PORT: 3000
       CHAIN_MODE: ${CHAIN_MODE:-mock}
+      DEV_LOGIN: ${DEV_LOGIN:-false}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:8080}
       DATABASE_PATH: /data/usafe.db
       BLOB_DIR: /blobs
-      EMAIL_HASH_SALT: ${EMAIL_HASH_SALT:-dev-email-hash-salt}
-      SESSION_SECRET: ${SESSION_SECRET:-change-me-dev-session-secret}
-      COMMUNITY_DELIVERY_SECRET: ${COMMUNITY_DELIVERY_SECRET:-change-me-dev-delivery-secret}
-      UGC_ACTION_SECRET: ${UGC_ACTION_SECRET:-change-me-dev-ugc-action-secret}
+      EMAIL_HASH_SALT: ${EMAIL_HASH_SALT:?set EMAIL_HASH_SALT in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      COMMUNITY_DELIVERY_SECRET: ${COMMUNITY_DELIVERY_SECRET:?set COMMUNITY_DELIVERY_SECRET in .env}
+      UGC_ACTION_SECRET: ${UGC_ACTION_SECRET:?set UGC_ACTION_SECRET in .env}
       PROOF_SERVER_URL: ${PROOF_SERVER_URL:-http://proof-server:6300}
     volumes:
       - usafe-data:/data
@@ -46,14 +51,9 @@ services:
         condition: service_healthy
 
   # Optional Midnight proof server (real testnet proving). Not needed for mock mode.
+  # Its image, command, port and healthcheck come from infra/proof-server/.
   proof-server:
     profiles: ["testnet"]
-    image: midnightntwrk/proof-server:8.1.0
-    command: ["midnight-proof-server", "-v"]
-    ports:
-      - "127.0.0.1:6300:6300"
-    environment:
-      RUST_BACKTRACE: "full"
 
 volumes:
   usafe-data:

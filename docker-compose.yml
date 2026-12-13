@@ -1,5 +1,9 @@
 name: usafe
 
+# The proof server has one definition (with its healthcheck) under infra/.
+include:
+  - infra/proof-server/docker-compose.yml
+
 services:
   server:
     build:
@@ -58,7 +62,9 @@ services:
         required: false
     environment:
       VITE_API_TARGET: http://server:3000
+      PROOF_SERVER_URL: http://proof-server:6300
       VITE_PROOF_SERVER_URL: /proof
+      VITE_USE_POLLING: "1"
     volumes:
       - .:/app
       - usafe-node-modules:/app/node_modules
@@ -88,14 +94,9 @@ services:
       - usafe-npm-cache:/home/node/.npm
 
   # Optional Midnight proof server (real testnet proving). Not needed for mock mode.
+  # Its image, command, port and healthcheck come from infra/proof-server/.
   proof-server:
     profiles: ["testnet"]
-    image: midnightntwrk/proof-server:8.1.0
-    command: ["midnight-proof-server", "-v"]
-    ports:
-      - "127.0.0.1:6300:6300"
-    environment:
-      RUST_BACKTRACE: "full"
 
 volumes:
   usafe-data:

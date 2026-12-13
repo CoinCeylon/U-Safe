@@ -1070,3 +1070,35 @@ fixing agent did not commit anything; all changes are left for human review.
 - `COMPACT_SKIP_ZK=1` passes Compact's verified `--skip-zk` flag. It skips
   proving-key generation (which needs `srs.midnight.network`) and is intended
   for simulator tests only; the default remains full key generation.
+
+## D2b - Existing Docker wiring fixes
+
+- The proof server now has one definition in
+  `infra/proof-server/docker-compose.yml` (with its healthcheck). Both root
+  compose files import it with Compose `include:` and add the `testnet` profile
+  to the imported `proof-server` service. The installed Compose v5.5.1 supports
+  `include:` with service overrides; this was checked with `docker compose
+  config` for both root files, with and without the profile.
+- The server dev service's old `usafe-data:/app` mount was corrected to
+  `/app/data`; the previous mount shadowed the bind-mounted source. This landed
+  with the Part 1 volume changes.
+- `infra/docker/nginx.conf` resolves the optional proof server through Docker's
+  embedded DNS with a variable so nginx still starts in mock mode when the
+  testnet profile is not running. The `/proof/` location rewrites the prefix
+  away, and `/api/events` disables buffering with a long read timeout for SSE.
+  `client_max_body_size 30m` leaves headroom over the 25 MB evidence limit.
+- Production compose requires `EMAIL_HASH_SALT`, `SESSION_SECRET`,
+  `COMMUNITY_DELIVERY_SECRET` and `UGC_ACTION_SECRET` via `${VAR:?...}` and sets
+  `DEV_LOGIN` to false by default. The server currently treats
+  `COMMUNITY_DELIVERY_SECRET` and `UGC_ACTION_SECRET` as optional and does not
+  read `SESSION_SECRET`; requiring them follows the owner's instruction and
+  keeps production-like deployments explicit. Dev compose defaults are
+  unchanged.
+- `apps/web/vite.config.ts` treats empty `VITE_API_TARGET` /
+  `PROOF_SERVER_URL` values as unset and only enables `server.watch.usePolling`
+  when `VITE_USE_POLLING=1` (set by the compose web service). Native defaults are
+  unchanged. No `tsx watch`/Chokidar polling variable was added because it was
+  not verified as needed or supported in this environment.
+- `.dockerignore` now also excludes Aiken/Compact build output, generated
+  Midnight bindings, `:memory:*` files and local logs. `scripts/gitignore.test.ts`
+  checks both ignore files, including the required secret entries.

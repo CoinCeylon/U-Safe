@@ -122,7 +122,6 @@ COPY --from=deps /app/package-lock.json ./package-lock.json
 COPY --from=deps /app/apps/web/package.json ./apps/web/package.json
 COPY --from=deps /app/server/package.json ./server/package.json
 COPY --from=deps /app/scripts/package.json ./scripts/package.json
-COPY --from=deps /app/packages ./packages
 COPY packages ./packages
 COPY server ./server
 COPY scripts ./scripts
