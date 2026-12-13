@@ -49,14 +49,16 @@ fi
 
 if [ "$compact_missing" -eq 1 ]; then
   echo "Generated Compact bindings are missing; building them now."
-  (
-    cd contracts/compact
-    npm ci
-  ) || fail "Could not install the Compact toolchain. Check network access and run 'cd contracts/compact && npm ci' manually."
-  (
-    cd contracts/compact
-    npx fetch-compactc --version=0.37.0
-  ) || fail "Could not download compactc 0.37.0. compactc needs network access to srs.midnight.network for the ZK parameters; check your connection and retry."
+  if ! command -v compactc >/dev/null 2>&1; then
+    (
+      cd contracts/compact
+      npm ci
+    ) || fail "Could not install the Compact toolchain. Check network access and run 'cd contracts/compact && npm ci' manually."
+    (
+      cd contracts/compact
+      npx fetch-compactc --version=0.37.0
+    ) || fail "Could not download compactc 0.37.0. compactc needs network access to srs.midnight.network for the ZK parameters; check your connection and retry."
+  fi
   npm run compact:build || fail "Could not compile the Compact contracts. compactc 0.37.0 needs network access to srs.midnight.network for the ZK parameters."
 fi
 
