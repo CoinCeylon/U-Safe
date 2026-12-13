@@ -100,11 +100,14 @@ export async function saveFilingReceipt(
       `Could not open secure storage: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  let receipts: FilingReceipt[];
+  let receipts: FilingReceipt[] = [];
   try {
     receipts = await loadFilingReceipts(opened);
   } catch (error) {
-    throw new Error(
+    // Existing receipts can't be read (wrong student secret, corrupt or
+    // blocked storage). Don't let that block saving the new receipt: start
+    // from an empty list so this complaint still gets stored.
+    console.error(
       `Could not read stored receipts: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
