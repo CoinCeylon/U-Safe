@@ -3,11 +3,27 @@
 The fixing agent completed the audit fixes without blocking on a human. The
 following are verification-only follow-ups that need a real browser or wallet.
 
+## Generated contract artifacts
+
+`npm run check` and `npm test` call `scripts/ensure-generated.sh` first. It
+builds only missing artifacts:
+
+- `packages/chain/src/midnight/managed/` via `npm run compact:build`.
+- `contracts/aiken/plutus.json` via `npm run aiken:build`.
+
+On a fresh clone the Compact step runs `npm ci` and `fetch-compactc` in
+`contracts/compact`. That needs network access, including
+`srs.midnight.network` for the Compact ZK parameters. Aiken v1.1.24 must be on
+`PATH` (`$HOME/.aiken/bin` is added automatically). If a tool or the network is
+unavailable the script stops with a plain message; install the missing tool and
+run `npm run setup` to retry.
+
 ## Midnight environment setup (M095)
 
 The Compact toolchain (compiler `compactc` v0.37.0) and the Midnight JS SDK
-packages are already installed in this repository (see `docs/DECISIONS.md`).
-To run the Midnight milestones against the real testnet, a human must:
+packages are fetched on demand into git-ignored tool directories by
+`npm run setup` (see `docs/DECISIONS.md`). To run the Midnight milestones
+against the real testnet, a human must:
 
 1. Install Docker (used by the M096 proof server).
 2. Create a sponsor wallet on the Midnight testnet (Lace or the Midnight CLI)
@@ -255,14 +271,30 @@ Koios), completed `npm run deploy:cardano` so `deployments/preprod.json` and
 
 ## Docker setup (Midnight proof server)
 
+The container path needs only Docker. Native development still works unchanged
+(see `docs/DOCKER.md` for both paths).
+
 1. Install Docker Desktop (macOS) and confirm: `docker --version`
 2. Start Docker Desktop and confirm the daemon: `docker info`
 3. Check prerequisites: `npm run docker:check` (PASS means Docker is ready)
-4. Start proof server (waits until healthy): `npm run proof:up`
-5. Verify: `npm run proof:health` (expect `Proof server is reachable...`)
-6. Useful: `npm run proof:status`, `npm run proof:logs`, stop with `npm run proof:down`
+4. Optional containerised toolchain (Node 20, Aiken v1.1.24, Compact 0.37.0):
+   `npm run toolchain:build`, then `npm run toolchain:setup`. Run checks with
+   `npm run toolchain:check`; open a shell with `npm run toolchain:shell`.
+5. Dev stack: `docker compose up --build` (web on 5173, API on 3000).
+   Seed with `docker compose exec server sh -lc "cd /app && npm run seed:all"`.
+6. Prod-like stack: create `.env` with `EMAIL_HASH_SALT`, `SESSION_SECRET`,
+   `COMMUNITY_DELIVERY_SECRET` and `UGC_ACTION_SECRET` (no weak defaults), then
+   `docker compose -f docker-compose.prod.yml up --build` (web on 8080).
+7. Start proof server (waits until healthy): `npm run proof:up`
+8. Verify: `npm run proof:health` (expect `Proof server is reachable...`)
+9. Useful: `npm run proof:status`, `npm run proof:logs`, stop with `npm run proof:down`
 
-Expected first pull: the pinned image `midnightntwrk/proof-server:8.1.0` may be several GB; the first `proof:up` can take a while.
+The proof server has one definition in
+`infra/proof-server/docker-compose.yml`; the root compose files include it under
+the `testnet` profile. Do not run the profile and `proof:up` at the same time:
+both use container name `usafe-proof-server` and host port 6300.
+
+Expected first pull: the pinned image `midnightntwr/proof-server:8.1.0` may be several GB; the first `proof:up` can take a while. Its arm64 support was not verified here.
 
 Troubleshooting:
 
@@ -271,9 +303,14 @@ Troubleshooting:
 | `docker:check` says not installed | Install Docker Desktop, reopen terminal, rerun `npm run docker:check` |
 | Docker daemon not running | Start Docker Desktop, then `docker info` should succeed |
 | Port 6300 already in use | Stop the other process/container using 6300, or change the host port mapping in `infra/proof-server/docker-compose.yml` (keep PROOF_SERVER_URL in sync) |
+| Port 3000, 5173 or 8080 already in use | Stop the conflicting process or change the host port mapping in the relevant compose file |
 | Image pull failure | Check network/VPN; retry `npm run proof:up`; confirm the pinned image tag exists in official Midnight docs/images |
 | Healthcheck never turns healthy | Run `npm run proof:logs` and `npm run proof:status`; confirm port 6300 is listening; retry `npm run proof:down` then `npm run proof:up` |
-| Apple Silicon (arm64) note | If the image has no arm64 build, add `platform: linux/amd64` only after verifying (slower under emulation). Current compose leaves platform unset because this was not verified here. |
+| Build out of memory | Raise Docker Desktop's memory allocation (at least 6 GB); rebuild the toolchain image |
+| Stale Linux `node_modules` after a lockfile change | `docker compose run --rm toolchain npm ci`, then rerun `npm run toolchain:check` |
+| Evidence upload returns 413 | Keep nginx `client_max_body_size` above the API's 25 MB limit (currently 30m), or upload a smaller file |
+| Live updates are empty | Check the `testnet` profile and that nginx `/api/events` disables buffering; see `docs/DOCKER.md` |
+| Apple Silicon (arm64) note | The toolchain image builds arm64 Aiken/Compact assets. If the proof-server image has no arm64 build, add `platform: linux/amd64` only after verifying (slower under emulation). Current compose leaves platform unset because the proof-server image was not verified here. |
 
 ## M116 - literal "stop the proof server mid-action" check (blocked)
 

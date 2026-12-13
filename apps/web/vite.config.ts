@@ -8,15 +8,19 @@ const html = (path: string): string => fileURLToPath(new URL(path, import.meta.u
 // The dev server normally proxies to the default API port. The override lets
 // isolated test harnesses run their own server/database and multiple web
 // origins without disturbing a developer's running instance.
-const apiTarget = process.env.VITE_API_TARGET ?? 'http://127.0.0.1:3000';
+const apiTarget = process.env.VITE_API_TARGET?.trim() || 'http://127.0.0.1:3000';
 // Midnight proof server (D1). Proxied in dev to avoid CORS uncertainty with the
 // proof-server image; browser code should use /proof as the default dev URL.
-const proofTarget = process.env.PROOF_SERVER_URL ?? 'http://127.0.0.1:6300';
+const proofTarget = process.env.PROOF_SERVER_URL?.trim() || 'http://127.0.0.1:6300';
+// Docker bind-mount notifications are unreliable on macOS/Windows; opt in with
+// VITE_USE_POLLING=1. Native dev keeps Vite's default watcher.
+const usePolling = process.env.VITE_USE_POLLING === '1';
 
 export default defineConfig({
   // The Mesh SDK (Lace wallet) uses Node built-ins (crypto, Buffer, process).
   plugins: [nodePolyfills(), wasm()],
   server: {
+    ...(usePolling ? { watch: { usePolling: true } } : {}),
     proxy: {
       '/api': {
         target: apiTarget,

@@ -2,6 +2,7 @@ import { createLedger } from '@usafe/chain';
 import { loadConfig } from './config.js';
 import { buildApp } from './app.js';
 import { openDatabase } from './db/index.js';
+import { listenWithoutLoggingAddress } from './startup.js';
 import {
   startEscalationJob,
   stopEscalationJob,
@@ -181,12 +182,12 @@ const main = async (): Promise<void> => {
     void shutdown('SIGTERM');
   });
 
-  await app.listen({
+  // Suppress Fastify's "Server listening at <address>" line: it contains the
+  // bound address, and an empty listenTextResolver would still emit a record
+  // with an empty message.
+  await listenWithoutLoggingAddress(app, {
     port: config.PORT,
     host: config.HOST,
-    // Suppress Fastify's "Server listening at <address>" line: it contains
-    // the bound address, and startup logs may carry no fields.
-    listenTextResolver: () => '',
   });
   // No startup fields are logged (AGENT.md section 4): the health endpoint
   // reports the chain mode to clients without writing it to the log.

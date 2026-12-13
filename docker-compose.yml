@@ -1,5 +1,9 @@
 name: usafe
 
+# The proof server has one definition (with its healthcheck) under infra/.
+include:
+  - infra/proof-server/docker-compose.yml
+
 services:
   server:
     build:
@@ -30,7 +34,10 @@ services:
       PROOF_SERVER_URL: ${PROOF_SERVER_URL:-http://proof-server:6300}
     volumes:
       - .:/app
-      - /app/node_modules
+      - usafe-node-modules:/app/node_modules
+      - usafe-web-node-modules:/app/apps/web/node_modules
+      - usafe-compact-node-modules:/app/contracts/compact/node_modules
+      - usafe-npm-cache:/home/node/.npm
       - usafe-data:/app/data
       - usafe-mailbox:/app/.dev-mailbox
       - usafe-devkeys:/app/.dev-keys
@@ -55,25 +62,47 @@ services:
         required: false
     environment:
       VITE_API_TARGET: http://server:3000
+      PROOF_SERVER_URL: http://proof-server:6300
       VITE_PROOF_SERVER_URL: /proof
+      VITE_USE_POLLING: "1"
     volumes:
       - .:/app
-      - /app/node_modules
+      - usafe-node-modules:/app/node_modules
+      - usafe-web-node-modules:/app/apps/web/node_modules
+      - usafe-compact-node-modules:/app/contracts/compact/node_modules
+      - usafe-npm-cache:/home/node/.npm
     depends_on:
       server:
         condition: service_healthy
 
+  # Optional toolchain container: npm scripts run against the bind-mounted source
+  # while node_modules stay in Linux volumes (not the host's macOS modules).
+  toolchain:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: toolchain
+    working_dir: /app
+    environment:
+      NODE_OPTIONS: --max-old-space-size=3200
+    volumes:
+      - .:/app
+      - usafe-node-modules:/app/node_modules
+      - usafe-web-node-modules:/app/apps/web/node_modules
+      - usafe-compact-node-modules:/app/contracts/compact/node_modules
+      - usafe-npm-cache:/home/node/.npm
+
   # Optional Midnight proof server (real testnet proving). Not needed for mock mode.
+  # Its image, command, port and healthcheck come from infra/proof-server/.
   proof-server:
     profiles: ["testnet"]
-    image: midnightntwrk/proof-server:8.1.0
-    command: ["midnight-proof-server", "-v"]
-    ports:
-      - "127.0.0.1:6300:6300"
-    environment:
-      RUST_BACKTRACE: "full"
 
 volumes:
   usafe-data:
   usafe-mailbox:
   usafe-devkeys:
+  usafe-node-modules:
+  usafe-web-node-modules:
+  usafe-compact-node-modules:
+  usafe-npm-cache:

@@ -10,6 +10,11 @@ const rootIgnore = readFileSync(
   'utf8',
 );
 
+const dockerIgnore = readFileSync(
+  fileURLToPath(new URL('../.dockerignore', import.meta.url)),
+  'utf8',
+);
+
 const REQUIRED_PATTERNS = [
   'node_modules',
   'dist',
@@ -30,5 +35,25 @@ describe('M001 .gitignore', () => {
 
   it('keeps .env.example tracked', () => {
     expect(rootIgnore).toContain('!.env.example');
+  });
+});
+
+const REQUIRED_DOCKER_PATTERNS = [
+  '.env',
+  'server/.env',
+  '.dev-keys',
+  'node_modules',
+  'contracts/aiken/build',
+  'contracts/compact/node_modules',
+  'packages/chain/src/midnight/managed',
+  ':memory:',
+  '*.log',
+];
+
+describe('Docker build context', () => {
+  it('excludes secrets, dependencies and generated/local artifacts', () => {
+    for (const pattern of REQUIRED_DOCKER_PATTERNS) {
+      expect(dockerIgnore, `missing .dockerignore entry: ${pattern}`).toContain(pattern);
+    }
   });
 });

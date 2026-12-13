@@ -8,7 +8,7 @@
 
 U-Safe is a blockchain-oriented platform being built for university students to report ragging and harassment confidentially. It is designed around Cardano for public, tamper-evident records and Midnight for privacy-preserving data protection. Three portals — **Student**, **University** and **UGC** — share one codebase and a small server intended to act as a trusted-but-blind helper.
 
-> **Prototype status (read this first).** The current build is a complete three-portal prototype in **mock mode** (`CHAIN_MODE=mock`), where complaints and supports are recorded in a SQLite mock ledger. **Mock mode is not anonymous**; it exists for development and as a safe demo fallback. The Midnight Compact circuits are implemented and simulator-tested, but live deployment to the Midnight testnet is **blocked** on a funded sponsor wallet and testnet access (see [`docs/BLOCKERS.md`](docs/BLOCKERS.md)). The Cardano/Aiken validators are **planned but not implemented**, so no Cardano transactions occur in the current build. Details and limitations are documented below.
+> **Prototype status (read this first).** The current build is a complete three-portal prototype in **mock mode** (`CHAIN_MODE=mock`), where complaints and supports are recorded in a SQLite mock ledger. **Mock mode is not anonymous**; it exists for development and as a safe demo fallback. The Midnight Compact circuits are implemented and simulator-tested, but live deployment to the Midnight testnet is **blocked** on a funded sponsor wallet and testnet access (see [`docs/BLOCKERS.md`](docs/BLOCKERS.md)). The Cardano/Aiken path is implemented and offline-tested: four product validators (accreditation, registry, deadline and certificate) with 32 Aiken checks, blueprint bindings, transaction builders, a sponsor wallet service, anchor queue and reconciliation, plus deployment and smoke scripts. No live Cardano preprod run has been verified, and no Cardano transaction occurs in the default mock demo; live preprod and Midnight runs remain **blocked** on funded wallets, providers and testnet access. Details and limitations are documented below.
 
 ## Contents
 
@@ -66,14 +66,19 @@ Use this table to distinguish implemented work from planned work. The source of 
 | --- | --- | --- |
 | Monorepo, tooling and shared libraries | **Implemented** | npm workspaces, strict TypeScript, ESLint, Prettier, Vitest |
 | Client crypto library | **Implemented** | SHA-256, HKDF-SHA256, AES-256-GCM, RSA-OAEP 2048, Merkle depth 20, keccak256 adapter |
-| Backend services | **Implemented** | OTP, hashed rosters, encrypted blob store, staff auth, SSE, escalation job, relay scaffolding |
+| Backend services | **Implemented** | OTP, hashed rosters, encrypted blob store, staff auth, SSE, escalation job, relay scaffolding, sponsor wallet, anchor queue/worker, reconciliation and health reporting |
 | Student portal | **Implemented (mock mode)** | Onboarding, wallet unlock, file, support, feed, detail, My complaints, help |
 | University portal | **Implemented (mock mode)** | Staff auth, key setup, community key, dashboard, decryption, status changes, roster tools |
 | UGC portal | **Implemented (mock mode)** | Officer login/key, approvals, national summary, all-complaints list/detail, reopen/notes |
 | Mock ledger | **Implemented** | Full `LedgerAdapter` implementation in SQLite; mock mode is explicitly not anonymous |
 | Midnight Compact circuits | **Implemented, simulator-tested** | Authority, enrollment, file, support, status and escalation checks; 40 simulator tests |
 | Midnight testnet deployment | **Blocked** | Needs a funded Midnight sponsor wallet, node/indexer and proof server |
-| Cardano / Aiken validators | **Planned, not implemented** | `contracts/aiken` is a placeholder package |
+| Cardano / Aiken validators | **Implemented, offline-tested; live run blocked** | Accreditation, registry, deadline and certificate validators (32 Aiken checks), blueprint bindings, transaction builders, sponsor/anchor services and deployment/smoke scripts; live preprod needs a funded wallet and provider |
+| Cardano anchoring and reconciliation | **Implemented, offline-tested** | Hooks enqueue filing/status/deadline hashes with retry/backoff; `GET /api/admin/reconcile` and `npm run reconcile` report missing, delayed or mismatching rows; live confirmation is blocked on a funded sponsor |
+| Chain-mode health | **Implemented** | `/api/health` reports the chain mode plus Midnight, Cardano, proof-server and sponsor status; mock mode remains the default |
+| Pending and failure states | **Implemented** | `actionStatus` shows submitted, confirmed, failed and timeout states with a same-payload Retry button |
+| UGC approvals and signatures | **Implemented, offline-tested; live tx blocked** | Two distinct CIP-8 wallet approvals are required; mock mode executes at the threshold, real mode waits for officer transaction witnesses and sponsor submission |
+| Containerised toolchain | **Implemented** | Node 20 + Aiken v1.1.24 + Compact 0.37 image, dev/prod compose and proof server; `toolchain:check` was verified from a clean generated state |
 | Advanced features (support alert, mailbox, certificates, response index) | **Planned** | Roadmap M118–M124 |
 | Hardening, production deployment and demo kit | **Planned** | Roadmap M125–M137 |
 
@@ -107,7 +112,7 @@ Use this table to distinguish implemented work from planned work. The source of 
 ### UGC portal (`apps/web/src/ugc`)
 
 - Officer sign-in and access to the shared, passphrase-protected UGC encryption key.
-- Two-of-three officer approvals for registering a university, suspending it or changing its enrollment ceiling. In mock mode this uses HMAC approvals; real Cardano signatures are planned.
+- Two-of-three officer approvals for registering a university, suspending it or changing its enrollment ceiling. Each officer signs a canonical action message with CIP-8 `signData`; the server verifies the signature against the registered officer key hash. In mock mode the action executes once two distinct valid approvals exist. In real mode it moves to `awaiting_tx_signatures`, then collects officer `signTx` witnesses and submits through the sponsor wallet.
 - National summary dashboard with exact status counts, average time to first action, overdue and staff-involved totals, and hand-written SVG charts.
 - All-complaints list across universities with filters, sorting, pagination and pinned escalated/urgent/UGC-owned rows.
 - Complaint detail for both normal and staff-involved cases, including evidence integrity checks and escalation reasons.
@@ -121,16 +126,19 @@ Use this table to distinguish implemented work from planned work. The source of 
 - Escalation job that marks untouched complaints overdue and emits events.
 - Privacy lint that scans server source for forbidden logging patterns.
 - Midnight proof-server Docker configuration, relay submission endpoint and indexer-to-SSE bridge scaffolding.
-- Development scripts for seeding, demo flows, forged-proof checks and duplicate-support checks.
+- Cardano sponsor wallet service with `GET /api/admin/sponsor`, a queued anchor worker with retry/backoff, and a report-only reconciliation service (`GET /api/admin/reconcile`, `npm run reconcile`).
+- Action status reporting across portal writes: submitted, confirmed, failed and timeout states with same-payload retry.
+- Health reporting for the chain mode, Midnight indexer/node/proof server, Cardano provider and sponsor balance.
+- Containerised Node 20 + Aiken + Compact toolchain with dev and production-like Compose files.
+- Development scripts for seeding, demo flows, forged-proof checks, duplicate-support checks, Cardano/Midnight dry runs and smoke checks.
 
 ### Planned features (not operational)
 
 The following are designed in the specification and roadmap but are **not implemented** in the current build:
 
-- Cardano/Aiken university registry, deadline, resolution-certificate and history-anchor validators.
 - Live Midnight testnet deployment, browser proving and on-chain support verification.
+- Live Cardano preprod confirmation of deadline, certificate and anchor transactions (the offline builders and tests exist).
 - Support-threshold alerts, the anonymous two-way mailbox, the resolution-certificate flow and the university response index.
-- Real wallet-based UGC multi-signatures (the current mock uses HMAC approvals).
 - Automated end-to-end browser tests, the production deployment guide and the demo rehearsal kit.
 
 ## Technology stack
@@ -143,9 +151,9 @@ The following are designed in the specification and roadmap but are **not implem
 | Backend | Fastify 5, `better-sqlite3`, `zod` validation, `nodemailer`, SQLite migrations |
 | Client crypto | WebCrypto: SHA-256, HKDF-SHA256, AES-256-GCM, RSA-OAEP 2048; depth-20 Merkle tree; keccak256 for Midnight compatibility |
 | Blockchain (Midnight) | Compact language 0.29 / `compactc` 0.37, Midnight JS SDK, Compact runtime, local proof server in Docker |
-| Blockchain (Cardano) | Aiken validators, Mesh SDK, CIP-68-style tokens and Cardano preprod are **planned**; not yet implemented |
+| Blockchain (Cardano) | Aiken v1.1.24 (Plutus V3) validators, Mesh SDK 1.9.x, blueprint bindings, transaction builders, sponsor wallet and anchor services, preprod deployment/smoke scripts; live preprod runs are **blocked** on a funded wallet |
 | Storage | SQLite for metadata and the mock ledger; encrypted blobs on the local filesystem |
-| Deployment tooling | Docker Compose for the proof server; root `npm run dev` orchestration |
+| Deployment tooling | Docker toolchain image (Node 20, Aiken v1.1.24, Compact 0.37), dev and production-like Compose files, nginx, proof server; native `npm run dev` orchestration |
 
 ## Cardano and Midnight integration
 
@@ -161,6 +169,11 @@ A hash reveals nothing about content, but it can show that a record existed at a
 
 ### What is actually implemented
 
+- **Cardano validators** live in `contracts/aiken/validators/`: `accreditation`, `registry`, `deadline` and `certificate`, plus a hello-world test validator. Shared datum/redeemer types, CIP-68 helpers and multisig helpers are under `contracts/aiken/lib/usafe/`. `npm run aiken:check` currently reports 32 checks with no errors or warnings.
+- **Blueprint bindings and hashes:** `packages/chain/src/cardano/blueprint.ts` loads `plutus.json` and derives the four parameterised Plutus V3 script hashes and preprod addresses. Filing anchors use the domain-separated `H(complaintId, payloadHash)`; status anchors use `H(complaintId, status, historyIndex)` with an 8-byte big-endian history index.
+- **Cardano transactions:** `packages/chain/src/cardano/` contains builders for registry, deadline, certificate and anchor transactions. The deadline flow locks a UTxO on filing, allows `markOverdue` only after the deadline and closes it when the case finishes. Offline tests cover the builders; the live `cardano:dryrun` run is blocked on a funded preprod sponsor and `deployments/preprod.json`.
+- **Sponsor, anchors and reconciliation:** `server/src/cardano/sponsor.ts` provides the sponsor address, balance and submit path. Anchor hooks enqueue filing, status and deadline hashes; the worker retries with backoff and requires provider confirmations. `server/src/cardano/reconcile.ts`, `GET /api/admin/reconcile` and `npm run reconcile` compare complaints/history with anchor rows and report missing, delayed or mismatching entries.
+- **Cardano scripts:** `cardano:ping`, `cardano:multisig`, `deploy:cardano`, `cardano:smoke` and `try:sponsor` implement the preprod setup and smoke flows. Their offline tests pass; live runs need a funded wallet, provider access and (for deployment) officer key hashes and a seeded database.
 - **Compact circuits** live in `contracts/compact/src/`: `authority`, `enrollment`, `file-complaint`, `support`, `status`, `escalation`, plus a `hash-test` and a hello-world `counter` contract. The circuits implement the verification predicates for authority, enrollment limits, membership/epoch/nullifier checks, support, forward-only status changes and escalation/reopen. They are covered by 40 simulator tests (`npm run test:compact`).
 - **Hash compatibility:** `MidnightHashAdapter` in `packages/crypto/src/midnightHash.ts` uses keccak256 to match the Compact runtime. A `keccak256M098` circuit checks fixed vectors.
 - **Adapters:** `LedgerAdapter` is defined in `packages/chain/src/ledger.ts`. `MockLedger` is a complete SQLite implementation used by the portals. `MidnightLedger` exists as an adapter skeleton for the real contract.
@@ -170,9 +183,9 @@ A hash reveals nothing about content, but it can show that a record existed at a
 
 ### What is not implemented yet
 
-- **Cardano/Aiken is not wired up.** `contracts/aiken` contains only a workspace `package.json`; there are no validators, transactions or anchors in the current build. The planned components are a university registry with accreditation tokens, a deadline validator, a resolution-certificate policy and a history-anchor validator.
+- **No live Cardano preprod run has been verified.** The validators, blueprint bindings, transaction builders, sponsor service, anchor queue and scripts are implemented and offline-tested, but there is no verified preprod deployment or explorer link. Live runs need a funded sponsor wallet (`SPONSOR_MNEMONIC`), a provider, officer key hashes and a seeded database. See [`docs/HUMAN_TODO.md`](docs/HUMAN_TODO.md) and [`docs/BLOCKERS.md`](docs/BLOCKERS.md).
 - **Live Midnight deployment is blocked.** The deployment script (`npm run deploy:midnight`) and adapter skeletons exist, but there is no live contract address. The blocker is a funded Midnight testnet sponsor wallet, reachable node/indexer and proof server. See [`docs/HUMAN_TODO.md`](docs/HUMAN_TODO.md) and [`docs/BLOCKERS.md`](docs/BLOCKERS.md).
-- **No on-chain transaction is produced by the default demo.** The default `CHAIN_MODE=mock` keeps the whole product runnable in SQLite.
+- **No on-chain transaction is produced by the default demo.** The default `CHAIN_MODE=mock` keeps the whole product runnable in SQLite; live Cardano and Midnight confirmation still require the environments above.
 
 ### What is public, private, encrypted or off-chain
 
@@ -194,12 +207,12 @@ In the intended live design, only hashes, counters, nullifiers and public regist
 U-Safe is an npm workspace monorepo:
 
 - **Web app** (`apps/web`): a Vite multi-page app with a landing page and three portal entry points. It contains the UI primitives, hash router, portal frame, student/university/UGC logic and a crypto playground.
-- **Server** (`server`): a Fastify app with SQLite migrations, OTP and roster services, encrypted blob storage, staff authentication, SSE events, the escalation job, the mock ledger and the chain adapters.
+- **Server** (`server`): a Fastify app with SQLite migrations, OTP and roster services, encrypted blob storage, staff authentication, SSE events, the escalation job, the mock ledger, the Midnight relay/indexer bridge, the Cardano sponsor and anchor services, reconciliation and health reporting.
 - **Shared** (`packages/shared`): constants, types, zod schemas and shared ledger types.
 - **Crypto** (`packages/crypto`): browser/Node crypto helpers for hashing, secrets, nullifiers, Merkle proofs, file encryption, key wrapping, payload sealing, metadata stripping, secure local storage and anonymity timing.
-- **Chain** (`packages/chain`): the `LedgerAdapter` interface, the mock ledger, the shared adapter contract test suite and the Midnight adapter/circuit bindings.
-- **Contracts** (`contracts/compact`, `contracts/aiken`): Compact circuits (implemented) and Aiken validators (planned).
-- **Infrastructure and scripts** (`infra`, `scripts`): proof-server compose file, seed/demo scripts and Midnight helpers.
+- **Chain** (`packages/chain`): the `LedgerAdapter` interface, the mock ledger, the shared adapter contract test suite, the Midnight adapter/circuit bindings, Cardano blueprint bindings and transaction builders.
+- **Contracts** (`contracts/compact`, `contracts/aiken`): Compact circuits, Aiken validators and shared libraries, and the generated blueprints/bindings used by the chain package.
+- **Infrastructure and scripts** (`infra`, `scripts`): the toolchain/development/production Docker files, nginx and proof-server configuration, generated-artifact helpers, seed/demo scripts and Cardano/Midnight smoke, deployment and reconciliation helpers.
 
 ### How information moves
 
@@ -223,10 +236,16 @@ usafe/
   packages/chain/          LedgerAdapter interface, mock ledger, Midnight adapter and tests
   server/                  Fastify app, SQLite migrations, services and mock ledger
   contracts/compact/       Compact circuits and design notes
-  contracts/aiken/         Aiken workspace placeholder (validators planned)
-  infra/proof-server/      Midnight proof-server Docker Compose
-  scripts/                 seed, demo, roster and Midnight helper scripts
-  docs/                    architecture, decisions, progress, blockers and human TODO
+  contracts/aiken/         Aiken validators, shared libraries, tests and blueprint
+  deployments/             preprod deployment records (git-ignored) and officer key example
+  infra/docker/            nginx configuration for the production-like web image
+  infra/proof-server/      single Midnight proof-server Compose definition
+  scripts/                 seed, demo, Cardano/Midnight, reconcile and generated-artifact helpers
+  docs/                    architecture, decisions, progress, blockers, Docker and human TODO
+  Dockerfile               toolchain, dev, web build and production server images
+  docker-compose.yml       dev services, tools profile and testnet include
+  docker-compose.prod.yml  production-like server/web and required secrets
+  .dockerignore            keeps secrets, node_modules and generated output out of images
   public/                  project banner
   refs/                    specification and build roadmap
 ```
@@ -235,12 +254,12 @@ usafe/
 
 ### Prerequisites
 
-- **Node.js 20 LTS** (see `.nvmrc`; the npm scripts switch to Node 20 when `nvm` is available).
-- **npm** with workspace support.
+- **Node.js 20 LTS** (see `.nvmrc`; the npm scripts switch to Node 20 when `nvm` is available) and **npm** with workspace support for the native path.
+- **Aiken v1.1.24** on `PATH` (for example `$HOME/.aiken/bin`) for native Aiken builds/checks.
+- The **Compact toolchain** (`compactc` 0.37.0) is needed to rebuild the Midnight bindings; `npm run setup` can fetch it when it is missing and network access is available.
+- **Docker** with Compose v2.20+ for the containerised toolchain, dev/prod-like Compose stacks and the Midnight proof server. The Docker path needs no host Node, Aiken or Compact installation.
 - **Git**.
-- **Docker** (optional) only for the Midnight proof server.
 - **Lace wallet** (optional) for real wallet flows; a development fake wallet is available with `?fakewallet=1`.
-- The **Compact toolchain** is only needed to rebuild or test the Midnight circuits; the mock-mode app runs without it.
 
 ### Steps
 
@@ -291,7 +310,15 @@ usafe/
    npm run check
    ```
 
-   On a fresh clone, run `npm run compact:build` once first so the generated Compact bindings exist for the simulation tests. See [Testing and verification](#testing-and-verification).
+   The first run builds any missing generated contract artifacts automatically:
+   the Compact bindings and `contracts/aiken/plutus.json`. Run that one-time
+   setup directly with `npm run setup` if you prefer. On a machine without the
+   native toolchain, use `npm run toolchain:build` and then
+   `npm run toolchain:check` instead; see [`docs/DOCKER.md`](docs/DOCKER.md).
+   The native Compact step downloads `compactc` v0.37.0, which needs network
+   access (including `srs.midnight.network` for ZK parameters), and Aiken
+   v1.1.24 must be on your `PATH`. See
+   [Testing and verification](#testing-and-verification).
 
 ### Optional Midnight tooling
 

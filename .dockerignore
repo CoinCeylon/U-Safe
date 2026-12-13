@@ -31,6 +31,14 @@ coverage
 # local/generated
 deployments/preprod.json
 docs/PROGRESS_ARCHIVE.md
+contracts/aiken/build
+contracts/compact/node_modules
+packages/chain/src/midnight/managed
+:memory:*
+
+# logs
+*.log
+**/*.log
 
 # caches
 .vite

@@ -28,12 +28,72 @@ COPY contracts/compact/package.json ./contracts/compact/package.json
 RUN npm ci
 
 # -----------------------------------------------------------------------------
+# Toolchain: Node 20 deps plus the pinned Aiken and Compact compilers.
+# Used directly by the `toolchain` compose service and inherited by `dev`.
+# -----------------------------------------------------------------------------
+FROM deps AS toolchain
+ARG TARGETARCH
+ARG AIKEN_VERSION=1.1.24
+ARG COMPACT_VERSION=0.37.0
+# Official release checksums (aiken publishes .sha256 assets; Compact publishes
+# no checksum asset, so these were computed once from the pinned release zips
+# and are recorded in docs/DECISIONS.md).
+ARG AIKEN_SHA256_AMD64=c378acccdaf9533f3375ea623c948d3dcb21f7e8c5ecbb741162c53653470b13
+ARG AIKEN_SHA256_ARM64=faea24b60ca753c3efe65ff1bd1db62622088575e1702349c5b84a75ab26b4bc
+ARG COMPACT_SHA256_AMD64=883166d4f9aff4eca22173728335d6697dc5ff00ca447892905b57d903391f27
+ARG COMPACT_SHA256_ARM64=2bbf25b02256821893c7a027ae4af24ab6e48943c4bac9b3060b0b4dffa163d2
+ARG USER_UID=1000
+ARG USER_GID=1000
+RUN apt-get update && apt-get install -y --no-install-recommends curl unzip \
+  && rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+  case "${TARGETARCH:-amd64}" in \
+    amd64) \
+      AIKEN_ARCH=x86_64-unknown-linux-musl; \
+      AIKEN_SHA256="$AIKEN_SHA256_AMD64"; \
+      COMPACT_ARCH=x86_64-unknown-linux-musl; \
+      COMPACT_SHA256="$COMPACT_SHA256_AMD64" ;; \
+    arm64) \
+      AIKEN_ARCH=aarch64-unknown-linux-musl; \
+      AIKEN_SHA256="$AIKEN_SHA256_ARM64"; \
+      COMPACT_ARCH=aarch64-unknown-linux-musl; \
+      COMPACT_SHA256="$COMPACT_SHA256_ARM64" ;; \
+    *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+  esac; \
+  curl -fsSL -o /tmp/aiken.tar.gz "https://github.com/aiken-lang/aiken/releases/download/v${AIKEN_VERSION}/aiken-${AIKEN_ARCH}.tar.gz"; \
+  echo "${AIKEN_SHA256}  /tmp/aiken.tar.gz" | sha256sum -c -; \
+  mkdir -p /tmp/aiken; \
+  tar -xzf /tmp/aiken.tar.gz -C /tmp/aiken; \
+  install -m 0755 /tmp/aiken/aiken-*/aiken /usr/local/bin/aiken; \
+  curl -fsSL -o /tmp/compactc.zip "https://github.com/midnightntwrk/compact/releases/download/compactc-v${COMPACT_VERSION}/compactc_v${COMPACT_VERSION}_${COMPACT_ARCH}.zip"; \
+  echo "${COMPACT_SHA256}  /tmp/compactc.zip" | sha256sum -c -; \
+  mkdir -p "/usr/local/lib/compactc-${COMPACT_VERSION}"; \
+  unzip -q /tmp/compactc.zip -d "/usr/local/lib/compactc-${COMPACT_VERSION}"; \
+  for bin in compactc compactc.bin fixup-compact format-compact zkir-v3; do \
+    ln -sf "/usr/local/lib/compactc-${COMPACT_VERSION}/${bin}" "/usr/local/bin/${bin}"; \
+  done; \
+  rm -rf /tmp/aiken /tmp/aiken.tar.gz /tmp/compactc.zip; \
+  aiken --version; \
+  compactc --version
+# Reuse the image's non-root `node` user, but let Linux hosts override its
+# numeric UID/GID so bind-mounted files are not root-owned.
+RUN if [ "$(id -g node)" != "${USER_GID}" ]; then groupmod -g "${USER_GID}" node; fi; \
+  if [ "$(id -u node)" != "${USER_UID}" ]; then usermod -u "${USER_UID}" node; fi; \
+  mkdir -p /app/node_modules /app/apps/web/node_modules /app/contracts/compact/node_modules; \
+  chown -R node:node /home/node /app/node_modules /app/apps/web/node_modules /app/contracts/compact/node_modules
+ENV npm_config_cache=/home/node/.npm
+USER node
+
+# -----------------------------------------------------------------------------
 # Dev image (source is bind-mounted by docker-compose.yml)
 # -----------------------------------------------------------------------------
-FROM deps AS dev
+FROM toolchain AS dev
+USER root
 COPY . .
 # Create runtime dirs (can be overridden by volumes)
-RUN mkdir -p /app/data /app/server/data /app/.dev-mailbox /app/.dev-keys
+RUN mkdir -p /app/data /app/server/data /app/.dev-mailbox /app/.dev-keys \
+  && chown -R node:node /app
+USER node
 ENV NODE_ENV=development
 EXPOSE 3000 5173
 
@@ -62,7 +122,6 @@ COPY --from=deps /app/package-lock.json ./package-lock.json
 COPY --from=deps /app/apps/web/package.json ./apps/web/package.json
 COPY --from=deps /app/server/package.json ./server/package.json
 COPY --from=deps /app/scripts/package.json ./scripts/package.json
-COPY --from=deps /app/packages ./packages
 COPY packages ./packages
 COPY server ./server
 COPY scripts ./scripts

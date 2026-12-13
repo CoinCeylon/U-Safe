@@ -1039,3 +1039,66 @@ fixing agent did not commit anything; all changes are left for human review.
 - `proof:up` uses `docker compose -f infra/proof-server/docker-compose.yml up -d --wait` (confirmed supported by local `docker compose up --help`). Added `proof:logs`, `proof:status`, and `docker:check` (injectable command runner, no Docker required for tests).
 - Browser proof-server path: CORS preflight for the proof server image was not verified here, so dev uses a Vite proxy `/proof` -> `PROOF_SERVER_URL` (default `http://127.0.0.1:6300`) and web code has one configurable value `VITE_PROOF_SERVER_URL` (default `/proof`) in `apps/web/src/lib/proofServer.ts`. Production behavior unchanged (no proxy in built static output).
 - `/api/health` proofServer now reports reachability (`ok`/`error`/`disabled`/`unconfigured`) via a short TCP probe with a 30s cache (`server/src/services/proofServerStatus.ts`); it never reports URL credentials.
+
+## D2 - Containerised toolchain and Docker hardening (owner-authorised)
+
+- The owner authorised Docker infrastructure changes for this task (Dockerfile,
+  compose files, nginx config, .dockerignore, helper scripts and docs) as an
+  exception to AGENT.md section 5. No application logic was changed; the only
+  application-side edits are `apps/web/vite.config.ts` and
+  `scripts/build-compact.sh` as explicitly requested.
+- `toolchain` in the root Dockerfile is based on `deps` and pins Aiken v1.1.24
+  and Compact `compactc` v0.37.0. Asset names were verified against the GitHub
+  release API: `aiken-{x86_64,aarch64}-unknown-linux-musl.tar.gz` with published
+  `.sha256` files, and `compactc_v0.37.0_{x86_64,aarch64}-unknown-linux-musl.zip`.
+  `TARGETARCH` selects the pair for amd64/arm64 and the build fails for other
+  architectures.
+- Aiken checksums are the published release checksums. Compact publishes no
+  checksum asset, so the pinned SHA-256 values were computed once from the two
+  v0.37.0 zips (trust on first use). They are ARGs in the Dockerfile; a changed
+  upstream artifact fails the build checksum check.
+- The image reuses the Node image's non-root `node` user instead of creating a
+  second user. `USER_UID`/`USER_GID` build args (default 1000) adjust that user
+  so Linux bind mounts are not root-owned. Non-default GIDs must not collide
+  with an existing image group; a collision fails the build loudly.
+- `scripts/ensure-generated.sh` now skips `npm ci`/`fetch-compactc` when
+  `compactc` is already on PATH, so the container uses the pinned compiler and
+  does not call the GitHub API at setup time. Native behaviour is unchanged when
+  `compactc` is absent.
+- Named volumes keep Linux `node_modules` separate from the host's macOS
+  modules: root, `apps/web`, `contracts/compact`, plus the npm cache.
+- `COMPACT_SKIP_ZK=1` passes Compact's verified `--skip-zk` flag. It skips
+  proving-key generation (which needs `srs.midnight.network`) and is intended
+  for simulator tests only; the default remains full key generation.
+
+## D2b - Existing Docker wiring fixes
+
+- The proof server now has one definition in
+  `infra/proof-server/docker-compose.yml` (with its healthcheck). Both root
+  compose files import it with Compose `include:` and add the `testnet` profile
+  to the imported `proof-server` service. The installed Compose v5.5.1 supports
+  `include:` with service overrides; this was checked with `docker compose
+  config` for both root files, with and without the profile.
+- The server dev service's old `usafe-data:/app` mount was corrected to
+  `/app/data`; the previous mount shadowed the bind-mounted source. This landed
+  with the Part 1 volume changes.
+- `infra/docker/nginx.conf` resolves the optional proof server through Docker's
+  embedded DNS with a variable so nginx still starts in mock mode when the
+  testnet profile is not running. The `/proof/` location rewrites the prefix
+  away, and `/api/events` disables buffering with a long read timeout for SSE.
+  `client_max_body_size 30m` leaves headroom over the 25 MB evidence limit.
+- Production compose requires `EMAIL_HASH_SALT`, `SESSION_SECRET`,
+  `COMMUNITY_DELIVERY_SECRET` and `UGC_ACTION_SECRET` via `${VAR:?...}` and sets
+  `DEV_LOGIN` to false by default. The server currently treats
+  `COMMUNITY_DELIVERY_SECRET` and `UGC_ACTION_SECRET` as optional and does not
+  read `SESSION_SECRET`; requiring them follows the owner's instruction and
+  keeps production-like deployments explicit. Dev compose defaults are
+  unchanged.
+- `apps/web/vite.config.ts` treats empty `VITE_API_TARGET` /
+  `PROOF_SERVER_URL` values as unset and only enables `server.watch.usePolling`
+  when `VITE_USE_POLLING=1` (set by the compose web service). Native defaults are
+  unchanged. No `tsx watch`/Chokidar polling variable was added because it was
+  not verified as needed or supported in this environment.
+- `.dockerignore` now also excludes Aiken/Compact build output, generated
+  Midnight bindings, `:memory:*` files and local logs. `scripts/gitignore.test.ts`
+  checks both ignore files, including the required secret entries.
