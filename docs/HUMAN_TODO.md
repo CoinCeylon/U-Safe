@@ -3,11 +3,27 @@
 The fixing agent completed the audit fixes without blocking on a human. The
 following are verification-only follow-ups that need a real browser or wallet.
 
+## Generated contract artifacts
+
+`npm run check` and `npm test` call `scripts/ensure-generated.sh` first. It
+builds only missing artifacts:
+
+- `packages/chain/src/midnight/managed/` via `npm run compact:build`.
+- `contracts/aiken/plutus.json` via `npm run aiken:build`.
+
+On a fresh clone the Compact step runs `npm ci` and `fetch-compactc` in
+`contracts/compact`. That needs network access, including
+`srs.midnight.network` for the Compact ZK parameters. Aiken v1.1.24 must be on
+`PATH` (`$HOME/.aiken/bin` is added automatically). If a tool or the network is
+unavailable the script stops with a plain message; install the missing tool and
+run `npm run setup` to retry.
+
 ## Midnight environment setup (M095)
 
 The Compact toolchain (compiler `compactc` v0.37.0) and the Midnight JS SDK
-packages are already installed in this repository (see `docs/DECISIONS.md`).
-To run the Midnight milestones against the real testnet, a human must:
+packages are fetched on demand into git-ignored tool directories by
+`npm run setup` (see `docs/DECISIONS.md`). To run the Midnight milestones
+against the real testnet, a human must:
 
 1. Install Docker (used by the M096 proof server).
 2. Create a sponsor wallet on the Midnight testnet (Lace or the Midnight CLI)

@@ -291,7 +291,12 @@ usafe/
    npm run check
    ```
 
-   On a fresh clone, run `npm run compact:build` once first so the generated Compact bindings exist for the simulation tests. See [Testing and verification](#testing-and-verification).
+   The first run builds any missing generated contract artifacts automatically:
+   the Compact bindings and `contracts/aiken/plutus.json`. Run that one-time
+   setup directly with `npm run setup` if you prefer. The Compact step downloads
+   `compactc` v0.37.0, which needs network access (including
+   `srs.midnight.network` for ZK parameters), and Aiken v1.1.24 must be on your
+   `PATH`. See [Testing and verification](#testing-and-verification).
 
 ### Optional Midnight tooling
 
