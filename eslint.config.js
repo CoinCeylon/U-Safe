@@ -14,6 +14,7 @@ export default tseslint.config(
       '**/coverage/**',
       '**/managed/**',
       '**/*.d.ts',
+      'scripts/demo-seed.ts',
     ],
   },
   js.configs.recommended,
