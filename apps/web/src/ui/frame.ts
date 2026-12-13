@@ -46,7 +46,7 @@ export function modeBannerText(mode: string | undefined): string | null {
 function buildModeBanner(): HTMLElement {
   const banner = document.createElement('div');
   banner.className =
-    'border-b border-warning bg-warning-light px-4 py-2 text-sm font-medium text-warning';
+    'border-b border-warning bg-warning-light px-4 py-2.5 text-sm font-medium text-warning sm:px-6 lg:px-8';
   banner.setAttribute('role', 'status');
   banner.hidden = true;
   return banner;
@@ -99,7 +99,7 @@ function buildNav(navElement: HTMLElement, items: FrameNavItem[] | undefined, on
     const path = item.path.startsWith('#') ? item.path : `#${item.path.startsWith('/') ? item.path : `/${item.path}`}`;
     link.href = path;
     link.className =
-      'block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-primary-light hover:text-primary-dark';
+      'flex items-center rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900';
     if (item.onClick) {
       link.addEventListener('click', (event) => {
         event.preventDefault();
@@ -123,15 +123,22 @@ export function createFrame(input: FrameInput = 'Portal'): PortalFrame {
   const options = normalizeOptions(input);
 
   const root = document.createElement('div');
-  root.className = 'flex min-h-screen flex-col bg-slate-50';
+  root.className = 'flex min-h-screen flex-col bg-slate-50 text-slate-900';
 
   const header = document.createElement('header');
-  header.className = 'flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3';
+  header.className =
+    'sticky top-0 z-40 flex items-center gap-3 border-b border-slate-200/80 bg-white/85 px-4 py-3 shadow-sm backdrop-blur sm:px-6 lg:px-8';
+
+  const brand = document.createElement('span');
+  brand.className =
+    'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-sm font-bold text-white shadow-sm';
+  brand.setAttribute('aria-hidden', 'true');
+  brand.textContent = 'U';
 
   const title = document.createElement('h1');
-  title.className = 'text-lg font-semibold text-slate-900';
+  title.className = 'mr-auto truncate text-lg font-semibold tracking-tight text-slate-900';
   title.textContent = options.portalName;
-  header.append(title);
+  header.append(brand, title);
 
   const roleBadge = badge(options.roleBadge ?? '', 'primary');
   if (!options.roleBadge) {
@@ -145,11 +152,13 @@ export function createFrame(input: FrameInput = 'Portal'): PortalFrame {
   body.className = 'flex flex-1 flex-col md:flex-row';
 
   const nav = document.createElement('nav');
-  nav.className = 'w-full border-b border-slate-200 bg-white p-3 md:w-56 md:border-b-0 md:border-r';
+  nav.className =
+    'w-full border-b border-slate-200 bg-white p-3 md:w-60 md:shrink-0 md:border-b-0 md:border-r md:px-3 md:py-6';
   buildNav(nav, options.navItems, options.onNavigate);
 
   const content = document.createElement('main');
-  content.className = options.contentClassName ?? 'flex-1 p-4';
+  content.className =
+    options.contentClassName ?? 'w-full min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8';
   content.id = 'main-content';
   content.tabIndex = -1;
   body.append(nav, content);

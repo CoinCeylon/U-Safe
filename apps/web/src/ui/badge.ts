@@ -19,7 +19,7 @@ const statusVariants: Record<Status, BadgeVariant> = {
 export const badge = (label: string, variant: BadgeVariant = 'neutral'): HTMLSpanElement => {
   const element = document.createElement('span');
   element.textContent = label;
-  element.className = `inline-flex rounded-full px-2 py-1 text-xs font-medium ${variantClasses[variant]}`;
+  element.className = `inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${variantClasses[variant]}`;
   return element;
 };
 

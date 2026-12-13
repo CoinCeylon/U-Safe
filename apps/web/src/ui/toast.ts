@@ -28,7 +28,7 @@ export const toast = (message: string, tone: ToastTone = 'info'): HTMLDivElement
   const element = document.createElement('div');
   element.setAttribute('role', 'status');
   element.textContent = message;
-  element.className = `w-full max-w-sm rounded-md border px-3 py-2 text-sm ${toneClasses[tone]}`;
+  element.className = `w-full max-w-sm rounded-lg border px-4 py-3 text-sm font-medium shadow-lg ${toneClasses[tone]}`;
   const host = toastHost();
   host.append(element);
   window.setTimeout(() => {
