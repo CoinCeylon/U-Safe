@@ -145,5 +145,8 @@ M115 | done | reconciliation service/job compares complaints and history to anch
 M116 | blocked | actionStatus (submitted/confirmed/failed/timeout+retry, WRITE_TIMEOUT_SECONDS=180) wrapped across remaining web write actions (university status/roster/key registration+authority link, UGC status/reopen/note/register proposal, plus existing student filing+support and UGC approvals) with same-payload retry and guard test; literal "stop the proof server mid-action" check still needs a real proof server
 M117 | blocked | real CIP-8 signData approvals verified (Mesh checkSignature+resolvePaymentKeyHash) with expiry/replay/duplicate/non-officer rejection; mock mode executes on 2 approvals; real mode builds/stores unsigned tx seam, exposes GET/POST tx-sign routes, web signs tx via CIP-30 signTx(partial) (dev fallback MeshWallet mnemonic) and submits merged witness sets (addVKeyWitnessSetToTransaction + sponsor sign/submit) with offline fake-provider tests; blocked only for live "appears on both chains" (funded preprod wallet, deployed scripts, officer CIP-30 wallets matching deployments/preprod.json, Midnight testnet)
 
+## Group 12: Hardening and demo rehearsal (M125 to M137)
+
 ## Tooling and other
 TOOLING | blocked | seed:keys and other tsx helpers switch to Node 20, empty DB_PATH is treated as unset, and try:expire-grace supports the rollover check (later corrections: see docs/PROGRESS_ARCHIVE.md)
+TOOLING | done | Poppins is self-hosted; a test blocks third-party web assets
