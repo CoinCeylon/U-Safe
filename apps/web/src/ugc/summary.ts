@@ -38,9 +38,9 @@ export interface NationalSummary {
 }
 
 export const STATUS_COLORS = {
-  notStarted: '#f9e2af',
-  pendingInvestigation: '#89b4fa',
-  finished: '#a6e3a1',
+  notStarted: '#fabd2f',
+  pendingInvestigation: '#83a598',
+  finished: '#b8bb26',
 } as const;
 
 export const STATUS_LABELS = {
