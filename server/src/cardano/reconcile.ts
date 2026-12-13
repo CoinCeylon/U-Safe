@@ -12,13 +12,35 @@ export interface ReconcileIssue {
 export interface ReconcileReport {
   ok: boolean;
   checkedAt: string;
+  anchoringConfigured: boolean;
   issues: ReconcileIssue[];
   summary: { missing: number; delayed: number; mismatching: number; total: number };
 }
 
+export interface ReconcileOptions {
+  anchoringConfigured?: boolean;
+}
+
+export const ANCHORING_NOT_CONFIGURED_MESSAGE =
+  'Cardano anchoring is not configured; nothing to reconcile';
+
 const DELAY_MS = 5 * 60 * 1000;
 
-export async function reconcileAnchors(db: Database.Database, now = Date.now()): Promise<ReconcileReport> {
+export async function reconcileAnchors(
+  db: Database.Database,
+  now = Date.now(),
+  options: ReconcileOptions = {},
+): Promise<ReconcileReport> {
+  if (options.anchoringConfigured === false) {
+    return {
+      ok: true,
+      checkedAt: new Date(now).toISOString(),
+      anchoringConfigured: false,
+      issues: [],
+      summary: { missing: 0, delayed: 0, mismatching: 0, total: 0 },
+    };
+  }
+
   const issues: ReconcileIssue[] = [];
   const complaints = db
     .prepare(`SELECT id, payload_hash, created_at FROM ml_complaints ORDER BY id`)
@@ -76,5 +98,5 @@ export async function reconcileAnchors(db: Database.Database, now = Date.now()):
     mismatching: issues.filter((i) => i.kind === 'mismatching').length,
     total: issues.length,
   };
-  return { ok: summary.total === 0, checkedAt: new Date(now).toISOString(), issues, summary };
+  return { ok: summary.total === 0, checkedAt: new Date(now).toISOString(), anchoringConfigured: true, issues, summary };
 }

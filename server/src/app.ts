@@ -1046,7 +1046,9 @@ export const buildApp = async (
     '/api/admin/reconcile',
     { preHandler: requireStaff(['admin']) },
     async () => {
-      return reconcileAnchors(db);
+      return reconcileAnchors(db, Date.now(), {
+        anchoringConfigured: sponsor !== null,
+      });
     },
   );
 
