@@ -53,6 +53,8 @@ server/.dev-mailbox/
 server/data/blobs/
 
 # SQLite databases (keep schema/migrations and seed scripts in Git)
+# A literal ':memory:' file is created by resolving the SQLite special name.
+:memory:*
 *.db
 *.db-journal
 *.db-shm
