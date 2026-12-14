@@ -15,6 +15,10 @@ U-Safe is a blockchain-oriented platform for university students to report raggi
 >
 > Details and limitations are documented below and in [`docs/BLOCKERS.md`](docs/BLOCKERS.md).
 
+## Demo 
+[![U-Safe Demo](./public/image_7dbb0d5f.jpg)](https://youtu.be/gflMW99QcS4)
+
+
 ## Contents
 
 - [Overview](#overview)
